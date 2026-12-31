@@ -22,7 +22,7 @@
 //! | [`resize`] | applying a size, and the rows that are not text |
 //! | [`snapshot`] | saving and restoring a layout, and revalidation |
 //!
-//! What stays here is the constant alphabet the sixteen share (`WSP_*`,
+//! What stays here is the constant alphabet the sixteen share ([`SplitFlags`],
 //! `FR_*`, `WEE_*`, `SNAP_*`), the layout locks (`window_layout_lock` and the
 //! `SPLIT_DISALLOWED`/`CLOSE_DISALLOWED`/`FRAME_LOCKED` counters that back
 //! them), the window-handle lookups every caller starts from (`win_valid`,
@@ -110,17 +110,34 @@ pub use self::winclose::*;
 
 pub const Z_INDEX_MESSAGES: c_int = 200;
 pub const Z_INDEX_FLOAT_DEFAULT: c_int = 50;
-pub const WSP_QUICKFIX: c_int = 1024;
-pub const WSP_NOENTER: c_int = 512;
-pub const WSP_NEWLOC: c_int = 256;
-pub const WSP_ABOVE: c_int = 128;
-pub const WSP_BELOW: c_int = 64;
-pub const WSP_HELP: c_int = 32;
-pub const WSP_BOT: c_int = 16;
-pub const WSP_TOP: c_int = 8;
-pub const WSP_HOR: c_int = 4;
-pub const WSP_VERT: c_int = 2;
-pub const WSP_ROOM: c_int = 1;
+crate::flag_set! {
+    /// Where a window split goes and what it does: `win_split()`'s flags, and
+    /// the `:vertical`, `:botright` family of command modifiers.
+    pub struct SplitFlags;
+
+    /// Require enough room.
+    const ROOM = 1;
+    /// Split vertically.
+    const VERT = 2;
+    /// Split horizontally.
+    const HOR = 4;
+    /// The window goes at the top left of the screen.
+    const TOP = 8;
+    /// The window goes at the bottom right of the screen.
+    const BOT = 16;
+    /// The new window is the help window.
+    const HELP = 32;
+    /// Put the new window below or to the right.
+    const BELOW = 64;
+    /// Put the new window above or to the left.
+    const ABOVE = 128;
+    /// Don't copy the location list.
+    const NEWLOC = 256;
+    /// Don't enter the new window.
+    const NOENTER = 512;
+    /// The new window is the quickfix window.
+    const QUICKFIX = 1024;
+}
 pub const STATUS_HEIGHT: c_int = 1;
 pub const MIN_LINES: c_int = 2;
 pub const LOWEST_WIN_ID: c_int = 1000;

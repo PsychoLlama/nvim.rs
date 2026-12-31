@@ -394,9 +394,9 @@ pub(crate) fn get_next_tag_completion() {
 
     // Bounded to TAG_MANY, which is what stops an empty pattern finding
     // an enormous number of matches.
-    let mut flags = TAG_REGEXP | TAG_NOIC | TAG_INS_COMP;
+    let mut flags = TagFlags::REGEXP | TagFlags::NOIC | TagFlags::INS_COMP;
     if ctrl_x_mode_not_default() {
-        flags |= TAG_VERBOSE;
+        flags |= TagFlags::VERBOSE;
     }
     // Copies: the search checks for typed keys and may call 'tagfunc'.
     let pattern = compl_pattern().to_owned();

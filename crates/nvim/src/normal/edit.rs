@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::change::OpenLineFlags;
 use crate::cstr;
 use crate::input::cmdatom::{VisualIns, atom_ins_end, atom_ins_start};
 use crate::keycodes::SpecialKey;
@@ -13,7 +14,6 @@ use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 
 use crate::buffer::{buf_is_empty, buf_is_prompt};
-use crate::change::OPENLINE_DO_COM;
 use crate::change::{changed_lines, del_chars, deleted_lines, ins_char, ins_char_bytes, open_line};
 use crate::cursor::{
     check_cursor, coladvance, coladvance_force, gchar_cursor, get_cursor_pos_len, getviscol,
@@ -447,11 +447,7 @@ pub(crate) fn n_opencmd(cmd_arg: &mut CmdArg) {
     } else {
         FORWARD as c_int
     };
-    let flags = if has_format_option(FoFlag::OPEN_COMS) {
-        OPENLINE_DO_COM
-    } else {
-        0
-    };
+    let flags = OpenLineFlags::DO_COM.when(has_format_option(FoFlag::OPEN_COMS));
     let opened = u_save(LineNr::new(undo_first.get()), undo_last).is_ok()
         && open_line(dir, flags, 0, None).is_ok();
     if opened {

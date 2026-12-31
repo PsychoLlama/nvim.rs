@@ -20,11 +20,12 @@ use crate::input::state::TypeaheadSave;
 use crate::memory::XString;
 use crate::types::Key;
 use crate::types::{CmdMod, CmdModFlags};
+use crate::window::SplitFlags;
 use core::ffi::{CStr, c_int};
 
 pub(crate) static CMDMOD: GlobalCell<CmdMod> = GlobalCell::new(CmdMod {
     cmod_flags: CmdModFlags::NONE,
-    cmod_split: 0,
+    cmod_split: SplitFlags::NONE,
     cmod_tab: 0,
     cmod_filter: None,
     cmod_filter_force: false,

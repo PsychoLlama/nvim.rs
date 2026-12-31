@@ -25,6 +25,7 @@ use crate::message::msg_keep_text;
 use crate::option::defs::ShmFlag;
 use crate::search::search_forward_keep;
 use crate::types::Handle;
+use crate::window::SplitFlags;
 use crate::winlayer::prev_window;
 use core::ffi::{CStr, c_char, c_int, c_uint};
 use i18n::tr;
@@ -183,7 +184,7 @@ fn escape_winfixbuf(
         return Some(true);
     }
     // Split off a window, which is 'nowinfixbuf'.
-    if win_split(0, 0).is_ok() {
+    if win_split(0, SplitFlags::NONE).is_ok() {
         *opened_window = true;
     }
     if !Win::current().wo_wfb() {

@@ -27,20 +27,20 @@ use core::ffi::c_int;
 /// here is a prefix of another, and none is a prefix of the items with
 /// arguments below, so the rest of the order is upstream's for readability
 /// only.
-const FLAG_ITEMS: &[(&[u8], c_int)] = &[
-    (b"filler", DIFF_FILLER),
-    (b"anchor", DIFF_ANCHOR),
-    (b"iblank", DIFF_IBLANK),
-    (b"icase", DIFF_ICASE),
-    (b"iwhiteall", DIFF_IWHITEALL),
-    (b"iwhiteeol", DIFF_IWHITEEOL),
-    (b"iwhite", DIFF_IWHITE),
-    (b"horizontal", DIFF_HORIZONTAL),
-    (b"vertical", DIFF_VERTICAL),
-    (b"hiddenoff", DIFF_HIDDEN_OFF),
-    (b"closeoff", DIFF_CLOSE_OFF),
-    (b"followwrap", DIFF_FOLLOWWRAP),
-    (b"internal", DIFF_INTERNAL),
+const FLAG_ITEMS: &[(&[u8], DiffFlags)] = &[
+    (b"filler", DiffFlags::FILLER),
+    (b"anchor", DiffFlags::ANCHOR),
+    (b"iblank", DiffFlags::IBLANK),
+    (b"icase", DiffFlags::ICASE),
+    (b"iwhiteall", DiffFlags::IWHITEALL),
+    (b"iwhiteeol", DiffFlags::IWHITEEOL),
+    (b"iwhite", DiffFlags::IWHITE),
+    (b"horizontal", DiffFlags::HORIZONTAL),
+    (b"vertical", DiffFlags::VERTICAL),
+    (b"hiddenoff", DiffFlags::HIDDEN_OFF),
+    (b"closeoff", DiffFlags::CLOSE_OFF),
+    (b"followwrap", DiffFlags::FOLLOWWRAP),
+    (b"internal", DiffFlags::INTERNAL),
 ];
 
 /// `algorithm:` values.
@@ -53,16 +53,12 @@ const ALGORITHMS: &[(&[u8], xdiff::Algorithm)] = &[
 
 /// `inline:` values.  Each *replaces* the others, so the whole `ALL_INLINE`
 /// group is cleared first.
-const INLINE_MODES: &[(&[u8], c_int)] = &[
-    (b"none", DIFF_INLINE_NONE),
-    (b"simple", DIFF_INLINE_SIMPLE),
-    (b"char", DIFF_INLINE_CHAR),
-    (b"word", DIFF_INLINE_WORD),
+const INLINE_MODES: &[(&[u8], DiffFlags)] = &[
+    (b"none", DiffFlags::INLINE_NONE),
+    (b"simple", DiffFlags::INLINE_SIMPLE),
+    (b"char", DiffFlags::INLINE_CHAR),
+    (b"word", DiffFlags::INLINE_WORD),
 ];
-
-const _: () = assert!(
-    ALL_INLINE == DIFF_INLINE_NONE | DIFF_INLINE_SIMPLE | DIFF_INLINE_CHAR | DIFF_INLINE_WORD
-);
 
 /// The value in `text` after `prefix`, if the item is spelled that way.
 ///
@@ -182,7 +178,7 @@ pub(crate) fn parse_diffanchors(
 /// so only tabpages showing the current buffer need recomputing.
 pub fn diffanchors_changed(buflocal: bool) -> Result<(), Failed> {
     let result = parse_diffanchors(true, Buf::current(), None).map(drop);
-    if result.is_err() || DIFF_FLAGS.get() & DIFF_ANCHOR == 0 {
+    if result.is_err() || !DIFF_FLAGS.get().has(DiffFlags::ANCHOR) {
         return result;
     }
     for tp in tabs() {
@@ -198,7 +194,7 @@ pub fn diffopt_changed() -> Result<(), Failed> {
     let mut context_new = 6;
     let mut foldcolumn_new = 2;
     let mut linematch_new = 0;
-    let mut flags_new = 0;
+    let mut flags_new = DiffFlags::NONE;
     let mut algorithm_new = DiffAlgorithm {
         algorithm: xdiff::Algorithm::Myers,
         indent_heuristic: false,
@@ -215,7 +211,7 @@ pub fn diffopt_changed() -> Result<(), Failed> {
         let rest = &text[at..];
         if let Some((name, flag)) = FLAG_ITEMS.iter().find(|(name, _)| rest.starts_with(name)) {
             at += name.len();
-            flags_new |= flag;
+            flags_new |= *flag;
         } else if let Some(digits) = number_item(rest, b"context:") {
             (context_new, at) = number_at(text.len() - digits.len(), context_new);
         } else if let Some(digits) = number_item(rest, b"foldcolumn:") {
@@ -223,7 +219,7 @@ pub fn diffopt_changed() -> Result<(), Failed> {
         } else if let Some(digits) = number_item(rest, b"linematch:") {
             (linematch_new, at) = number_at(text.len() - digits.len(), linematch_new);
             // Line matching needs filler lines to show its alignment.
-            flags_new |= DIFF_LINEMATCH | DIFF_FILLER;
+            flags_new |= DiffFlags::LINEMATCH | DiffFlags::FILLER;
         } else if rest.starts_with(b"indent-heuristic") {
             at += b"indent-heuristic".len();
             algorithm_new.indent_heuristic = true;
@@ -239,7 +235,7 @@ pub fn diffopt_changed() -> Result<(), Failed> {
                 return Err(Failed);
             };
             at += b"inline:".len() + name.len();
-            flags_new = flags_new & !ALL_INLINE | bit;
+            flags_new = flags_new.without(ALL_INLINE) | *bit;
         }
         // An item nothing matched consumed nothing, so this is where an
         // unknown spelling is rejected -- and where `context:x` lands too.
@@ -252,7 +248,7 @@ pub fn diffopt_changed() -> Result<(), Failed> {
     }
 
     // The two layouts are mutually exclusive; neither wins.
-    if flags_new & DIFF_HORIZONTAL != 0 && flags_new & DIFF_VERTICAL != 0 {
+    if flags_new.has(DiffFlags::HORIZONTAL) && flags_new.has(DiffFlags::VERTICAL) {
         return Err(Failed);
     }
 
@@ -274,17 +270,17 @@ pub fn diffopt_changed() -> Result<(), Failed> {
 }
 
 pub fn diffopt_horizontal() -> bool {
-    DIFF_FLAGS.get() & DIFF_HORIZONTAL != 0
+    DIFF_FLAGS.get().has(DiffFlags::HORIZONTAL)
 }
 
 pub fn diffopt_hiddenoff() -> bool {
-    DIFF_FLAGS.get() & DIFF_HIDDEN_OFF != 0
+    DIFF_FLAGS.get().has(DiffFlags::HIDDEN_OFF)
 }
 
 pub fn diffopt_closeoff() -> bool {
-    DIFF_FLAGS.get() & DIFF_CLOSE_OFF != 0
+    DIFF_FLAGS.get().has(DiffFlags::CLOSE_OFF)
 }
 
 pub fn diffopt_filler() -> bool {
-    DIFF_FLAGS.get() & DIFF_FILLER != 0
+    DIFF_FLAGS.get().has(DiffFlags::FILLER)
 }

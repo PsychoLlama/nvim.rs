@@ -5,6 +5,7 @@
 use super::*;
 use crate::ex_eval::defs::CondId;
 use crate::types::CmdIdx;
+use crate::window::SplitFlags;
 
 #[derive(Clone, Debug)]
 pub struct CmdParseInfo {
@@ -170,7 +171,7 @@ crate::flag_set! {
 #[derive(Clone, Debug)]
 pub struct CmdMod {
     pub cmod_flags: CmdModFlags,
-    pub cmod_split: ::core::ffi::c_int,
+    pub cmod_split: SplitFlags,
     pub cmod_tab: ::core::ffi::c_int,
     /// `:filter`'s pattern and its program.
     pub cmod_filter: Option<::std::rc::Rc<CmdFilter>>,
@@ -191,7 +192,7 @@ impl CmdMod {
     /// two other all-zero initialisers embed it.
     pub const NONE: CmdMod = CmdMod {
         cmod_flags: CmdModFlags::NONE,
-        cmod_split: 0,
+        cmod_split: SplitFlags::NONE,
         cmod_tab: 0,
         cmod_filter: None,
         cmod_filter_force: false,

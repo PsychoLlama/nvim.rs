@@ -21,6 +21,7 @@ use crate::narrow::number_as_int;
 use crate::normal::FIND_IDENT;
 use crate::search::{ACTION_SPLIT, FIND_ANY, FIND_DEFINE, find_pattern_in_path};
 use crate::types::{Key, KeyKind};
+use crate::window::SplitFlags;
 use crate::winlayer::prev_window;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
@@ -116,8 +117,8 @@ pub fn do_window(nchar: Key, prenum: c_int, xchar: Key) {
     }
     let prenum1 = if prenum == 0 { 1 } else { prenum };
     match command {
-        WindowCommand::Split => split_or_new(nchar, prenum, 0),
-        WindowCommand::VSplit => split_or_new(nchar, prenum, WSP_VERT),
+        WindowCommand::Split => split_or_new(nchar, prenum, SplitFlags::NONE),
+        WindowCommand::VSplit => split_or_new(nchar, prenum, SplitFlags::VERT),
         WindowCommand::SplitAlternate => split_alternate(prenum),
         WindowCommand::New => new_window(nchar, prenum),
         WindowCommand::Quit => run_with_count(c"quit", prenum),
@@ -350,10 +351,12 @@ fn goto_last_used() {
 /// CTRL-W =: every window the same width and/or height, in the direction a
 /// `:vertical`/`:horizontal` modifier asks for.
 fn equalise() {
-    let split = CMDMOD.with(|m| m.cmod_split) & (WSP_VERT | WSP_HOR);
-    let dir = if split == WSP_VERT {
+    let split = CMDMOD
+        .with(|m| m.cmod_split)
+        .masked(SplitFlags::VERT | SplitFlags::HOR);
+    let dir = if split == SplitFlags::VERT {
         b'v'
-    } else if split == WSP_HOR {
+    } else if split == SplitFlags::HOR {
         b'h'
     } else {
         b'b'
@@ -363,7 +366,7 @@ fn equalise() {
 
 /// CTRL-W s / CTRL-W v. Splitting the quickfix window opens a new buffer in
 /// it rather than replicating the quickfix buffer.
-fn split_or_new(nchar: Key, prenum: c_int, flags: c_int) {
+fn split_or_new(nchar: Key, prenum: c_int, flags: SplitFlags) {
     if buf_is_quickfix(Some(Buf::current())) {
         new_window(nchar, prenum);
     } else {
@@ -387,7 +390,7 @@ fn split_alternate(prenum: c_int) {
         }
         return;
     }
-    if !curbuf_locked() && win_split(0, 0).is_ok() {
+    if !curbuf_locked() && win_split(0, SplitFlags::NONE).is_ok() {
         open_buffer_here(fnum);
     }
 }
@@ -521,7 +524,12 @@ fn move_to_edge(nchar: Key, prenum: c_int) {
     }
     let sideways = nchar == MOVE_LEFT || nchar == MOVE_RIGHT;
     let first = nchar == MOVE_LEFT || nchar == MOVE_TOP;
-    let dir = if sideways { WSP_VERT } else { 0 } | if first { WSP_TOP } else { WSP_BOT };
+    let dir = SplitFlags::VERT.when(sideways)
+        | if first {
+            SplitFlags::TOP
+        } else {
+            SplitFlags::BOT
+        };
     let _ = splitmove(Win::current(), prenum, dir);
 }
 
@@ -568,7 +576,7 @@ fn goto_file(nchar: Key, prenum1: c_int) {
     if SWB_FLAGS.get() & jump != 0 && CMDMOD.with(|m| m.cmod_tab) == 0 {
         wp = find_buffer_by_name(name.as_cstr()).and_then(swbuf_goto_win);
     }
-    if wp.is_none() && win_split(0, 0).is_ok() {
+    if wp.is_none() && win_split(0, SplitFlags::NONE).is_ok() {
         let cur = Win::current();
         cur.set_wo_scb(false);
         cur.set_wo_crb(false);

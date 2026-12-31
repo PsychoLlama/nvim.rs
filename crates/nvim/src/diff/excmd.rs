@@ -111,8 +111,8 @@ fn patch_into(excmd: &mut ExArg, tmp_orig: &CStr, tmp_new: &CStr) {
         newname = Some(patched);
     }
     cmdmod_set_tab(0);
-    let vertical = DIFF_FLAGS.get() & DIFF_VERTICAL != 0;
-    let flags = if vertical { WSP_VERT } else { 0 };
+    let vertical = DIFF_FLAGS.get().has(DiffFlags::VERTICAL);
+    let flags = SplitFlags::VERT.when(vertical);
     if win_split(0, flags).is_err() {
         return;
     }
@@ -173,8 +173,8 @@ pub fn ex_diffsplit(excmd: &mut ExArg) {
     old_curwin.validate_cursor();
     save_fraction(old_curwin);
     cmdmod_set_tab(0);
-    let vertical = DIFF_FLAGS.get() & DIFF_VERTICAL != 0;
-    let flags = if vertical { WSP_VERT } else { 0 };
+    let vertical = DIFF_FLAGS.get().has(DiffFlags::VERTICAL);
+    let flags = SplitFlags::VERT.when(vertical);
     if win_split(0, flags).is_err() {
         return;
     }
@@ -241,7 +241,7 @@ pub fn diff_win_options(window: Win, addbuf: bool) {
         window.set_wo_crb_save(window.wo_crb());
     }
     window.set_wo_crb(true);
-    if DIFF_FLAGS.get() & DIFF_FOLLOWWRAP == 0 {
+    if !DIFF_FLAGS.get().has(DiffFlags::FOLLOWWRAP) {
         if first_time {
             window.set_wo_wrap_save(window.wo_wrap());
         }
@@ -312,7 +312,10 @@ pub fn ex_diffoff(excmd: &mut ExArg) {
                 if wp.wo_crb() {
                     wp.set_wo_crb(wp.wo_crb_save());
                 }
-                if DIFF_FLAGS.get() & DIFF_FOLLOWWRAP == 0 && !wp.wo_wrap() && wp.wo_wrap_save() {
+                if !DIFF_FLAGS.get().has(DiffFlags::FOLLOWWRAP)
+                    && !wp.wo_wrap()
+                    && wp.wo_wrap_save()
+                {
                     wp.set_wo_wrap(true);
                     wp.set_w_leftcol(ColNr::ZERO);
                 }

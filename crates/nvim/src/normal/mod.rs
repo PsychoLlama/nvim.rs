@@ -20,6 +20,7 @@ use crate::mark::defs::MarkMove;
 use crate::mouse::{MSCR_DOWN, MSCR_LEFT, MSCR_RIGHT, MSCR_UP, nv_mouse, nv_mousescroll};
 use crate::normal::defs::CmdArg;
 use crate::os::libc::uint16_t;
+use crate::search::SearchFlags;
 
 use crate::types::{Key, Pos};
 use core::ffi::{CStr, c_int, c_uint};
@@ -50,7 +51,7 @@ mod operator;
 pub(crate) use self::operator::*;
 mod gcmd;
 pub(crate) use self::gcmd::*;
-use crate::search::{BACKWARD, FORWARD, SEARCH_REV};
+use crate::search::{BACKWARD, FORWARD};
 pub(crate) mod defs;
 mod misc;
 pub(crate) use self::misc::*;
@@ -286,7 +287,7 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
         Key::ascii(b'N'),
         nv_next,
         NvFlags::MOTION,
-        SEARCH_REV as c_int,
+        SearchFlags::REV.bits(),
     ),
     cmd(Key::ascii(b'O'), nv_open, NvFlags::NONE, 0),
     cmd(Key::ascii(b'P'), nv_put, NvFlags::NONE, 0),

@@ -96,7 +96,7 @@ fn indent_of_comment_start(line: &XString) -> Option<c_int> {
 /// The caller must restore `w_cursor` afterwards.
 fn smart_indent_forward(
     line: &XString,
-    flags: c_int,
+    flags: OpenLineFlags,
     lead_len: c_int,
     mut newindent: c_int,
 ) -> (c_int, bool) {
@@ -113,7 +113,7 @@ fn smart_indent_forward(
         newindent = get_indent();
     }
     // Re-measure: the `#` walk above may have landed on another line.
-    let lead_len = if flags & OPENLINE_DO_COM != 0 {
+    let lead_len = if flags.has(OpenLineFlags::DO_COM) {
         leader_len_of(&text)
     } else {
         0
@@ -220,13 +220,13 @@ fn smart_indent_backward(line: &XString, lead_len: c_int, mut newindent: c_int) 
 /// new one.
 pub(crate) fn smart_indent(
     dir: c_int,
-    flags: c_int,
+    flags: OpenLineFlags,
     saved_line: &[u8],
     newindent: c_int,
 ) -> (c_int, bool) {
     let old_cursor = Win::current().w_cursor();
     let line = XString::from_bytes(saved_line);
-    let lead_len = if flags & OPENLINE_DO_COM != 0 {
+    let lead_len = if flags.has(OpenLineFlags::DO_COM) {
         leader_len_of(&line)
     } else {
         0

@@ -23,7 +23,7 @@ use crate::memory::XString;
 use crate::optionstr::OptString;
 use crate::regexp::low_byte;
 use crate::regexp::{MAGIC_ALL, MAGIC_ON, RE_BOTH, RE_LAST, RE_MAGIC, RE_SEARCH, RE_SUBST};
-use crate::search::{SEARCH_HIS, SEARCH_KEEP, SEARCH_START};
+use crate::search::SearchFlags;
 use crate::shada::ShadaExtra;
 use crate::types::{ApiString, CmdModFlags, Timestamp, Vv};
 use crate::winlayer::{Buf, Win};
@@ -89,7 +89,7 @@ pub(crate) static LAST_IDX: GlobalCell<c_int> = GlobalCell::new(RE_SEARCH);
 /// The pattern [`search_regcomp`] last compiled, as the user wrote it.
 ///
 /// Kept separately from [`SPATS`] because `'rightleft'` reverses it and
-/// because `SEARCH_KEEP` compiles patterns that are never remembered. The
+/// because `SearchFlags::KEEP` compiles patterns that are never remembered. The
 /// "not found" messages quote this one.
 static COMPILED_PAT: GlobalCell<Option<XString>> = GlobalCell::new(None);
 
@@ -155,8 +155,8 @@ fn put_spat(idx: c_int, pat: SearchPattern) -> SearchPattern {
 ///   `RE_BOTH`: in both (`:global`).
 /// - `pat_use == RE_SEARCH`/`RE_SUBST`/`RE_LAST`: which remembered pattern
 ///   to use when `pat` is empty.
-/// - `options & SEARCH_HIS`: put the pattern in the search history.
-/// - `options & SEARCH_KEEP`: do not remember the pattern at all.
+/// - `options & SearchFlags::HIS`: put the pattern in the search history.
+/// - `options & SearchFlags::KEEP`: do not remember the pattern at all.
 ///
 /// `regmatch` gets the compiled pattern and the ignore-case flag to match
 /// it with. Answers the pattern that was compiled -- `pat` itself, or the
@@ -166,7 +166,7 @@ pub(crate) fn search_regcomp(
     pat: &[u8],
     pat_save: c_int,
     pat_use: c_int,
-    options: c_int,
+    options: SearchFlags,
     mut magic: bool,
     regmatch: &mut RegMMatch,
 ) -> Result<XString, Refused> {
@@ -201,7 +201,7 @@ pub(crate) fn search_regcomp(
         from_slot = Some(idx);
         pat
     } else {
-        if options & SEARCH_HIS != 0 {
+        if options.has(SearchFlags::HIS) {
             add_to_history(HIST_SEARCH, typed, true, 0);
         }
         XString::from_bytes(typed)
@@ -218,7 +218,7 @@ pub(crate) fn search_regcomp(
 
     // Remember the pattern, unless the caller or `:keeppatterns` asked
     // us not to.
-    if options & SEARCH_KEEP == 0 && !cmdmod_has(CmdModFlags::KEEPPATTERNS) {
+    if !options.has(SearchFlags::KEEP) && !cmdmod_has(CmdModFlags::KEEPPATTERNS) {
         for idx in [RE_SEARCH, RE_SUBST] {
             let wanted = pat_save == idx || pat_save == RE_BOTH;
             if wanted && from_slot != Some(idx) {
@@ -246,7 +246,7 @@ pub(crate) fn search_regcomp_owned(
     pat: &CStr,
     pat_save: c_int,
     pat_use: c_int,
-    options: c_int,
+    options: SearchFlags,
     magic: bool,
     want_used: bool,
 ) -> Option<(RegMMatch, Option<XString>)> {
@@ -384,7 +384,7 @@ pub(crate) fn substitute_pattern() -> Option<XString> {
 /// It lives in `SPATS[RE_SEARCH]` rather than beside the command that
 /// parsed it because `n` and `N` re-apply it, and because `'cpoptions'`
 /// "o" makes a *line* offset one-shot. [`do_search`](super::do_search)
-/// parses into it and puts the old one back for `SEARCH_KEEP`.
+/// parses into it and puts the old one back for `SearchFlags::KEEP`.
 pub(crate) fn search_offset() -> SearchOffset {
     with_spat(RE_SEARCH, |spat| spat.off)
 }
@@ -520,7 +520,14 @@ pub fn last_pat_prog(regmatch: &mut RegMMatch) {
     }
     // So it doesn't beep if the pattern is bad.
     let _no_emsg = Suppress::emsg();
-    let _ = search_regcomp(b"", 0, LAST_IDX.get(), SEARCH_KEEP, p_magic(), regmatch);
+    let _ = search_regcomp(
+        b"",
+        0,
+        LAST_IDX.get(),
+        SearchFlags::KEEP,
+        p_magic(),
+        regmatch,
+    );
 }
 
 /// Set the direction `n` repeats in, for `:let v:searchforward =`.
@@ -555,7 +562,7 @@ pub(crate) fn is_zero_width(
         pattern,
         RE_SEARCH,
         RE_SEARCH,
-        SEARCH_KEEP,
+        SearchFlags::KEEP,
         p_magic(),
         &mut regmatch,
     )
@@ -566,7 +573,7 @@ pub(crate) fn is_zero_width(
     // Searching from the top starts at the zeroed position; searching
     // from the cursor accepts a match at the cursor itself.
     let mut pos = if move_to_match { Pos::default() } else { cur };
-    let flag = if move_to_match { 0 } else { SEARCH_START };
+    let flag = SearchFlags::START.when(!move_to_match);
 
     let (w, b) = (Some(Win::current()), Buf::current());
     searchit(
@@ -577,7 +584,7 @@ pub(crate) fn is_zero_width(
         direction,
         pattern,
         1,
-        SEARCH_KEEP + flag,
+        SearchFlags::KEEP | flag,
         RE_SEARCH,
         p_magic(),
         None,
@@ -710,7 +717,7 @@ mod tests {
         let flags = CMDMOD.with(|c| c.cmod_flags);
         CMDMOD.with_mut(|c| c.cmod_flags |= CmdModFlags::KEEPPATTERNS);
         let mut regmatch = RegMMatch::default();
-        let rc = search_regcomp(b"a\xc0", 0, 0, 0, true, &mut regmatch);
+        let rc = search_regcomp(b"a\xc0", 0, 0, SearchFlags::NONE, true, &mut regmatch);
         CMDMOD.with_mut(|c| c.cmod_flags = flags);
         assert!(rc.is_ok(), "the pattern compiles");
         get_search_pat()

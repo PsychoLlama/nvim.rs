@@ -3,7 +3,7 @@
 //! The entry point for both kinds of window the config describes: a float,
 //! which is created directly, and a split, which goes through `win_split_dir`
 //! and `win_split_flags` to turn the `split`/`vertical` keys into the
-//! `WSP_*` flags `win_split_ins` takes.  `win_can_move_tp` and
+//! [`SplitFlags`] flags `win_split_ins` takes.  `win_can_move_tp` and
 //! `win_find_altwin` are the checks a window has to pass before it can be
 //! moved to another tabpage.
 
@@ -156,8 +156,8 @@ impl Opening {
                 WinSplit::Above
             };
         }
-        let flags = win_split_flags(self.config.split, self.parent.is_none()) | WSP_NOENTER;
-        let vertical = flags & WSP_VERT != 0;
+        let flags = win_split_flags(self.config.split, self.parent.is_none()) | SplitFlags::NOENTER;
+        let vertical = flags.has(SplitFlags::VERT);
         let size = if vertical {
             self.config.width
         } else {
@@ -184,7 +184,7 @@ impl Opening {
 
     /// [`win_split_ins`] inside the parent window, when that is not the
     /// current one.
-    fn split_ins(&self, size: c_int, flags: c_int) -> Option<Win> {
+    fn split_ins(&self, size: c_int, flags: SplitFlags) -> Option<Win> {
         let Some(parent) = self.parent.filter(|p| !p.is_current()) else {
             return split_ins(size, flags);
         };
@@ -297,7 +297,7 @@ pub fn nvim_open_win(
 /// `win_split_ins` as this file calls it: a new window of `size`, with no
 /// window or frame to place it against. `None` when the layout refused, out
 /// loud: the `try` around the call turns what it said into the API error.
-fn split_ins(size: ::core::ffi::c_int, flags: ::core::ffi::c_int) -> Option<Win> {
+fn split_ins(size: ::core::ffi::c_int, flags: SplitFlags) -> Option<Win> {
     win_split_ins(size, flags, None, 0, None).ok()
 }
 
@@ -324,27 +324,19 @@ pub(crate) fn win_split_dir(win: Win) -> WinSplit {
     }
 }
 
-pub(crate) fn win_split_flags(split: WinSplit, toplevel: bool) -> ::core::ffi::c_int {
-    let mut flags: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
+pub(crate) fn win_split_flags(split: WinSplit, toplevel: bool) -> SplitFlags {
+    let first = split == WinSplit::Above || split == WinSplit::Left;
+    let side = match (first, toplevel) {
+        (true, true) => SplitFlags::TOP,
+        (true, false) => SplitFlags::ABOVE,
+        (false, true) => SplitFlags::BOT,
+        (false, false) => SplitFlags::BELOW,
+    };
     if split == WinSplit::Above || split == WinSplit::Below {
-        flags |= WSP_HOR;
+        side | SplitFlags::HOR
     } else {
-        flags |= WSP_VERT;
+        side | SplitFlags::VERT
     }
-    if split == WinSplit::Above || split == WinSplit::Left {
-        flags |= if ::core::ffi::c_int::from(toplevel) != 0 {
-            WSP_TOP
-        } else {
-            WSP_ABOVE
-        };
-    } else {
-        flags |= if ::core::ffi::c_int::from(toplevel) != 0 {
-            WSP_BOT
-        } else {
-            WSP_BELOW
-        };
-    }
-    flags
 }
 
 /// Whether `window` may be moved to tab page `tabpage`, answering why not.

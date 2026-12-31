@@ -605,7 +605,7 @@ pub(crate) fn get_next_default_completion(st: &mut InsComplNextState, start_pos:
             found_new_match = search_for_exact_line(ins_buf, &mut pos, dir, &pat).is_ok();
         } else {
             let pat = compl_pattern().to_vec();
-            let flags = SEARCH_KEEP + SEARCH_NFMSG;
+            let flags = SearchFlags::KEEP | SearchFlags::NFMSG;
             let found = searchit(
                 None,
                 ins_buf,

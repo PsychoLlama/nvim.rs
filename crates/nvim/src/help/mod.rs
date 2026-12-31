@@ -5,7 +5,7 @@
 //! - **Looking a subject up.** [`find_help_tags`] hands the subject to
 //!   `vim._core.help.escape_subject()`, which turns what the user typed into
 //!   a tag search pattern, then runs it through the ordinary tag machinery
-//!   with `TAG_HELP`. `find_tags` appends a [`help_heuristic`] score after
+//!   with `TagFlags::HELP`. `find_tags` appends a [`help_heuristic`] score after
 //!   each match's NUL, which is what [`help_compare`] sorts on, so the first
 //!   match is the best one.
 //! - **The help window.** [`ex_help`] re-uses an existing one, or splits a
@@ -25,7 +25,9 @@
 #![forbid(unsafe_code)]
 
 use crate::lua::executor::nlua_call_typval;
+use crate::tag::TagFlags;
 use crate::types::{BoolVarValue, SPECIAL_VAR_NULL, TypVal};
+use crate::window::SplitFlags;
 // The constants here keep upstream's spelling.
 
 use crate::api_error;
@@ -55,7 +57,7 @@ use crate::tag::{HelpTagMatch, TagCmd, do_tag, find_help_tag_matches};
 use crate::types::{ApiString, ERROR_TYPE_EXCEPTION, Handle, Key};
 use crate::types::{Array, ArrayBuf, CmdModFlags, ExArg, Failed, Object, OptInt};
 use crate::ui::state::COLUMNS;
-use crate::window::{WSP_BOT, WSP_HELP, WSP_TOP, win_close, win_enter, win_setheight, win_split};
+use crate::window::{win_close, win_enter, win_setheight, win_split};
 use crate::winlayer::{Buf, Win, windows};
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_int};
@@ -65,9 +67,7 @@ use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 
 /// Constants the transpiler copied in from the headers this module includes.
-use crate::tag::{
-    TAG_HELP, TAG_KEEP_LANG, TAG_MANY, TAG_NAMES, TAG_NO_TAGFUNC, TAG_REGEXP, TAG_VERBOSE,
-};
+use crate::tag::TAG_MANY;
 
 /// Whether the `:keepalt` modifier is off, so that the alternate file may
 /// be changed.
@@ -260,12 +260,16 @@ fn enter_help_window() -> Result<HelpWindow, Failed> {
 
     // Split off a help window; put it at the far top when no position
     // was given and the current window is vertically split and narrow.
-    let mut split = WSP_HELP;
-    if CMDMOD.with(|m| m.cmod_split) == 0
+    let mut split = SplitFlags::HELP;
+    if CMDMOD.with(|m| m.cmod_split).is_empty()
         && Win::current().w_width() != COLUMNS.get()
         && Win::current().w_width() < 80
     {
-        split |= if p_sb() { WSP_BOT } else { WSP_TOP };
+        split |= if p_sb() {
+            SplitFlags::BOT
+        } else {
+            SplitFlags::TOP
+        };
     }
     win_split(0, split)?;
     if OptInt::from(Win::current().w_height()) < p_hh() {
@@ -418,9 +422,13 @@ fn find_help_tags(subject: &[u8], keep_lang: bool) -> Option<Vec<Vec<u8>>> {
     let pattern = XString::from_bytes(bytes.split(|&b| b == 0).next().unwrap_or_default());
     drop(escaped);
 
-    let mut flags = TAG_HELP | TAG_REGEXP | TAG_NAMES | TAG_VERBOSE | TAG_NO_TAGFUNC;
+    let mut flags = TagFlags::HELP
+        | TagFlags::REGEXP
+        | TagFlags::NAMES
+        | TagFlags::VERBOSE
+        | TagFlags::NO_TAGFUNC;
     if keep_lang {
-        flags |= TAG_KEEP_LANG;
+        flags |= TagFlags::KEEP_LANG;
     }
     let mut matches = find_help_tag_matches(pattern.as_cstr(), flags, c_int::MAX)?;
     // Sort on the heuristic number `find_tags` put after the tag.

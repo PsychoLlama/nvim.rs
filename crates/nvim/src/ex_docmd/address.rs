@@ -21,6 +21,7 @@ use crate::mark::{MARK_ALL, MARK_BUF_LOCAL};
 use crate::mark::{mark_check, mark_get, mark_get_visual, mark_move_to};
 use crate::mbyte::Codepoint;
 use crate::narrow::{len_as_int, number_as_lnum};
+use crate::search::SearchFlags;
 use crate::search::{do_search_in, search_last_pattern};
 use crate::strings::has_char;
 use crate::types::CmdIdx;
@@ -46,7 +47,7 @@ use crate::quickfix::{qf_get_cur_idx, qf_get_cur_valid_idx, qf_get_size, qf_get_
 use crate::cmdexpand::defs::ExpandContext;
 use crate::mark::defs::{FileMark, MarkGet, MarkMove};
 use crate::regexp::{RE_SEARCH, RE_SUBST, skip_regexp_at};
-use crate::search::{BACKWARD, FORWARD, SEARCH_HIS, SEARCH_KEEP, SEARCH_MSG};
+use crate::search::{BACKWARD, FORWARD};
 use crate::types::{CmdAddr, ColNr, Direction, ExArg, ExArgt, LineNr, Pos};
 use crate::winlayer::{Buf, Win, first_buffer, last_buffer};
 
@@ -526,9 +527,9 @@ fn search_address(
     );
     SEARCH_CMDLEN.set(0);
     let flags = if silent {
-        SEARCH_KEEP as c_int
+        SearchFlags::KEEP
     } else {
-        SEARCH_HIS as c_int | SEARCH_MSG as c_int
+        SearchFlags::HIS | SearchFlags::MSG
     };
     if do_search_in(&text[*cmd..], c, c, flags, p_magic()).is_none() {
         Win::current().set_w_cursor(pos);
@@ -584,7 +585,7 @@ fn last_pattern_address(
     } else {
         FORWARD as c_int
     } as Direction;
-    if search_last_pattern(&mut pos, dir, SEARCH_MSG as c_int, pattern).is_err() {
+    if search_last_pattern(&mut pos, dir, SearchFlags::MSG, pattern).is_err() {
         return Err(CmdError::Quiet);
     }
     Ok(Some(pos.lnum))

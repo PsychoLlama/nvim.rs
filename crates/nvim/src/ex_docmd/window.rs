@@ -22,6 +22,7 @@ use crate::narrow::len_as_int;
 use crate::narrow::number_as_int;
 use crate::semsg;
 use crate::types::CmdIdx;
+use crate::window::SplitFlags;
 use crate::winlayer::WinId;
 use crate::winlayer::last_used_tab;
 use core::ffi::{CStr, c_int};
@@ -60,8 +61,8 @@ use crate::types::{CmdLine, CmdModFlags, ExArg, Key};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::undo::buf_is_changed;
 use crate::window::{
-    WSP_VERT, do_window, goto_tab_number, new_tabpage, tabpage_move, valid_win, win_enter,
-    win_setheight_win, win_setwidth_win, win_split,
+    do_window, goto_tab_number, new_tabpage, tabpage_move, valid_win, win_enter, win_setheight_win,
+    win_setwidth_win, win_split,
 };
 use crate::winlayer::{Buf, TabPage, Win, tabs, windows, windows_in_tab};
 use i18n::gettext;
@@ -199,9 +200,9 @@ fn splitview(excmd: &mut ExArg) {
     }
 }
 
-/// `WSP_VERT` when the command was spelled with a leading `v`.
-fn vertical_flag(first: u8) -> c_int {
-    if first == b'v' { WSP_VERT } else { 0 }
+/// `SplitFlags::VERT` when the command was spelled with a leading `v`.
+fn vertical_flag(first: u8) -> SplitFlags {
+    SplitFlags::VERT.when(first == b'v')
 }
 
 /// `RESET_BINDING()`: a window that has just been given another file is not
@@ -445,7 +446,7 @@ pub(crate) fn ex_resize(excmd: &mut ExArg) {
     let mut n = number_as_int(getdigits_at(excmd.line.buffer_mut(), arg, false, 0).0);
     // A relative size past `int` (`:resize +2147483647`) asks for as much as
     // there is.
-    if CMDMOD.with(|m| m.cmod_split) & WSP_VERT != 0 {
+    if CMDMOD.with(|m| m.cmod_split).has(SplitFlags::VERT) {
         if relative {
             n = n.saturating_add(wp.w_width());
         } else if n == 0 && empty {
@@ -514,7 +515,7 @@ pub(crate) fn ex_wincmd(excmd: &mut ExArg) {
             count(excmd, 0),
         );
         do_window(nchar, prenum, xchar);
-        POSTPONED_SPLIT_FLAGS.set(0);
+        POSTPONED_SPLIT_FLAGS.set(SplitFlags::NONE);
         POSTPONED_SPLIT_TAB.set(0);
     }
 }

@@ -17,7 +17,7 @@ use crate::quickfix::model::QfId;
 use crate::types::Failed;
 use crate::types::Handle;
 use crate::types::Key;
-use crate::window::{WSP_ABOVE, WSP_HELP, WSP_NEWLOC, WSP_TOP};
+use crate::window::SplitFlags;
 use crate::winlayer::{Win, last_window, tabs, windows, windows_in_tab};
 use core::ffi::{c_int, c_uint};
 
@@ -58,18 +58,18 @@ pub(crate) fn jump_to_help_window(
 
     // Put the split at the very top when no position was asked for and
     // the current window is one of a narrow vertical split.
-    let mut flags = WSP_HELP;
-    if cmdmod_split() == 0
+    let mut flags = SplitFlags::HELP;
+    if cmdmod_split().is_empty()
         && Win::current().w_width() != COLUMNS.get()
         && Win::current().w_width() < 80
     {
-        flags |= WSP_TOP;
+        flags |= SplitFlags::TOP;
     }
     // A new window asked for by the user gets its own copy of the
     // location list; otherwise it shares this one.
     let share_loclist = qi.kind() == QFLT_LOCATION && !newwin;
     if share_loclist {
-        flags |= WSP_NEWLOC;
+        flags |= SplitFlags::NEWLOC;
     }
     win_split(0, flags)?;
     *opened_window = true;
@@ -101,9 +101,9 @@ fn qf_goto_tabwin_with_file(fnum: Option<Handle>) -> bool {
 /// quickfix window is all there is. `ll_ref` is the location list the
 /// location list window shows, which the new window takes.
 fn qf_open_new_file_win(ll_ref: Option<QfId>) -> Result<(), Failed> {
-    let mut flags = WSP_ABOVE;
+    let mut flags = SplitFlags::ABOVE;
     if ll_ref.is_some() {
-        flags |= WSP_NEWLOC;
+        flags |= SplitFlags::NEWLOC;
     }
     if win_split(0, flags).is_err() {
         // Not enough room for a window.

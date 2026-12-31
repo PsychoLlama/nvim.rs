@@ -24,6 +24,7 @@ use crate::narrow::as_index;
 use crate::semsg;
 use crate::types::CmdIdx;
 use crate::types::Handle;
+use crate::window::SplitFlags;
 use core::ffi::{CStr, c_int, c_ulong};
 use i18n::tr_plural;
 use std::ffi::CString;
@@ -81,7 +82,7 @@ fn window_locked(win: Win) -> bool {
     win_locked(win) != 0
 }
 fn split_window() -> Result<(), Failed> {
-    win_split(0, 0)
+    win_split(0, SplitFlags::NONE)
 }
 
 /// Jump to a window of this tab page already showing `buffer`, if `'switchbuf'`

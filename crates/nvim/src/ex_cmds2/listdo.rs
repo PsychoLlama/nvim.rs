@@ -44,6 +44,7 @@ use crate::quickfix::{ex_cc, ex_cnext, qf_get_cur_idx, qf_get_valid_size};
 use crate::search::FORWARD;
 use crate::types::{CmdIdx, Handle};
 use crate::types::{ExArg, Failed};
+use crate::window::SplitFlags;
 use crate::window::{goto_tab, valid_tab, valid_win, win_goto, win_split, win_valid};
 use crate::winlayer::prev_window;
 use crate::winlayer::{Buf, TabId, TabPage, Win, WinId, first_buffer, first_tab, first_window};
@@ -149,7 +150,7 @@ fn leave_winfixbuf(list: ListDo, forceit: bool) -> Result<(), Failed> {
     }
     if Win::current().wo_wfb() {
         // The new window is 'nowinfixbuf' and becomes the current one.
-        let _ = win_split(0, 0);
+        let _ = win_split(0, SplitFlags::NONE);
         if Win::current().wo_wfb() {
             // Autocommands set 'winfixbuf', or sent us to another window
             // that has it set, or the split failed. Give up.

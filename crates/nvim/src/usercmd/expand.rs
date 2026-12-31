@@ -36,8 +36,8 @@ use crate::os::libc::int64_t;
 use crate::types::CmdIdx;
 use crate::types::{CmdLine, CmdMod, CmdModFlags, ExArg, ExArgt, LuaRef, ScriptCtx};
 use crate::usercmd::UserCmd;
+use crate::window::SplitFlags;
 use crate::window::tab_index;
-use crate::window::{WSP_ABOVE, WSP_BELOW, WSP_BOT, WSP_HOR, WSP_TOP, WSP_VERT};
 use crate::winlayer::TabPage;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
@@ -187,7 +187,7 @@ fn add_cmd_modifier(out: &mut Vec<u8>, name: &[u8], multi_mods: &mut bool) {
 /// The window-placement modifiers of `cmod`, in the order upstream emits
 /// them, one word each.
 pub(crate) fn win_cmd_modifier_words(cmod: &CmdMod) -> Vec<CString> {
-    let split = |flag: c_int| cmod.cmod_split & flag != 0;
+    let split = |flag: SplitFlags| cmod.cmod_split.has(flag);
     let mut words: Vec<CString> = Vec::new();
     let mut add = |name: &CStr, present: bool| {
         if present {
@@ -195,9 +195,9 @@ pub(crate) fn win_cmd_modifier_words(cmod: &CmdMod) -> Vec<CString> {
         }
     };
     // `:aboveleft`/`:leftabove`, `:belowright`/`:rightbelow`, `:botright`.
-    add(c"aboveleft", split(WSP_ABOVE));
-    add(c"belowright", split(WSP_BELOW));
-    add(c"botright", split(WSP_BOT));
+    add(c"aboveleft", split(SplitFlags::ABOVE));
+    add(c"belowright", split(SplitFlags::BELOW));
+    add(c"botright", split(SplitFlags::BOT));
     if cmod.cmod_tab > 0 {
         let tabnr = cmod.cmod_tab - 1;
         // For compatibility, a tab number that is `:tab`'s own default is
@@ -209,9 +209,9 @@ pub(crate) fn win_cmd_modifier_words(cmod: &CmdMod) -> Vec<CString> {
             add(&text, true);
         }
     }
-    add(c"topleft", split(WSP_TOP));
-    add(c"vertical", split(WSP_VERT));
-    add(c"horizontal", split(WSP_HOR));
+    add(c"topleft", split(SplitFlags::TOP));
+    add(c"vertical", split(SplitFlags::VERT));
+    add(c"horizontal", split(SplitFlags::HOR));
     words
 }
 

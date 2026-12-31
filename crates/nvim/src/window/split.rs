@@ -5,7 +5,7 @@
 //! no room, [`insert_window`] links a `Window` into the list, [`split_frame`]
 //! puts a frame beside or around the existing one, [`size_vertical`] and
 //! [`size_horizontal`] hand out the rows and columns, and the tail
-//! redistributes the space and enters the new window unless `WSP_NOENTER` said
+//! redistributes the space and enters the new window unless `SplitFlags::NOENTER` said
 //! not to.  [`win_split`] is the thin `:split` entry point over it, and
 //! [`win_init`] copies one window's state onto another.
 //!
@@ -39,9 +39,9 @@ use crate::winfloat::win_float_anchor_laststatus;
 use crate::winlayer::{FrameRef, Win, frames, tabs};
 use winlayout::Favored;
 
-/// Split the current window, `flags` being the `WSP_*` set: which half the new
+/// Split the current window, `flags` being the [`SplitFlags`]: which half the new
 /// window takes, whether it is vertical, and whether it is entered.
-pub fn win_split(size: c_int, flags: c_int) -> Result<(), Failed> {
+pub fn win_split(size: c_int, flags: SplitFlags) -> Result<(), Failed> {
     let cur = Win::current();
     check_split_disallowed(cur)?;
     // When the ":tab" modifier was used, open a new tab page instead.
@@ -50,13 +50,16 @@ pub fn win_split(size: c_int, flags: c_int) -> Result<(), Failed> {
     }
     // Add flags from ":vertical", ":topleft" and ":botright".
     let flags = flags | CMDMOD.with(|m| m.cmod_split);
-    if flags & WSP_TOP != 0 && flags & WSP_BOT != 0 {
+    if flags.has(SplitFlags::TOP) && flags.has(SplitFlags::BOT) {
         return Err(err(WinError::TopAndBottom).into());
     }
     // When creating the help window make a snapshot of the window layout;
     // otherwise clear the snapshot, it is now invalid.
-    for (flag, idx) in [(WSP_HELP, SNAP_HELP_IDX), (WSP_QUICKFIX, SNAP_QUICKFIX_IDX)] {
-        if flags & flag != 0 {
+    for (flag, idx) in [
+        (SplitFlags::HELP, SNAP_HELP_IDX),
+        (SplitFlags::QUICKFIX, SNAP_QUICKFIX_IDX),
+    ] {
+        if flags.has(flag) {
             take_snapshot(idx);
         } else {
             drop_snapshot(TabPage::current(), idx);
@@ -108,7 +111,7 @@ struct Room {
 /// the frames are reorganised, so a failure leaves it unflattened.
 pub(crate) fn win_split_ins(
     size: c_int,
-    flags: c_int,
+    flags: SplitFlags,
     new_wp: Option<Win>,
     dir: u8,
     to_flatten: Option<FrameRef>,
@@ -121,9 +124,9 @@ pub(crate) fn win_split_ins(
         trigger_winnewpre();
     }
 
-    let mut oldwin = if flags & WSP_TOP != 0 {
+    let mut oldwin = if flags.has(SplitFlags::TOP) {
         first_win()
-    } else if flags & WSP_BOT != 0 || Win::current().w_floating() {
+    } else if flags.has(SplitFlags::BOT) || Win::current().w_floating() {
         // Can't split a float: use the last non-floating window instead.
         lastwin_nofloating(None)
     } else {
@@ -133,8 +136,8 @@ pub(crate) fn win_split_ins(
     // window the split started from, not the one it ends up naming.
     let oldwin_id = oldwin.id();
 
-    let vertical = flags & WSP_VERT != 0;
-    let toplevel = flags & (WSP_TOP | WSP_BOT) != 0;
+    let vertical = flags.has(SplitFlags::VERT);
+    let toplevel = flags.has(SplitFlags::TOP | SplitFlags::BOT);
     let layout = if vertical { FR_ROW } else { FR_COL };
 
     // Add a status line when 'laststatus' is 1 and the first window is split.
@@ -218,7 +221,7 @@ pub(crate) fn win_split_ins(
             P_WH.set(OptInt::from(size));
         }
     }
-    if flags & WSP_NOENTER == 0 {
+    if !flags.has(SplitFlags::NOENTER) {
         let new_flags = if new_wp.is_none() {
             WEE_TRIGGER_NEW_AUTOCMDS
         } else {
@@ -246,7 +249,7 @@ pub(crate) fn win_split_ins(
 /// has no room for one.
 fn split_room_vertical(
     size: c_int,
-    flags: c_int,
+    flags: SplitFlags,
     oldwin: Win,
     toplevel: bool,
 ) -> Result<Room, WinError> {
@@ -257,7 +260,7 @@ fn split_room_vertical(
         number_as_int(p_wmw())
     };
     let mut needed = wmw1 + 1;
-    if flags & WSP_ROOM != 0 {
+    if flags.has(SplitFlags::ROOM) {
         // Saturated, here and below: 'winwidth' may be `INT_MAX`, which no
         // screen has room for (upstream's sum wrapped and split anyway).
         needed = needed.saturating_add(number_as_int(p_wiw()) - wmw1);
@@ -314,7 +317,7 @@ fn split_room_vertical(
 /// the status line the new one needs above it.
 fn split_room_horizontal(
     size: c_int,
-    flags: c_int,
+    flags: SplitFlags,
     oldwin: &mut Win,
     toplevel: bool,
     need_status: c_int,
@@ -322,7 +325,7 @@ fn split_room_horizontal(
     // The current window requires at least one line plus its window bar.
     let wmh1 = number_as_int(p_wmh()).max(1) + oldwin.w_winbar_height();
     let mut needed = wmh1 + STATUS_HEIGHT;
-    if flags & WSP_ROOM != 0 {
+    if flags.has(SplitFlags::ROOM) {
         // Saturated, here and below: 'winheight' may be `INT_MAX`, which no
         // screen has room for (upstream's sum wrapped and split anyway).
         needed = needed.saturating_add(number_as_int(p_wh()) - wmh1 + oldwin.w_winbar_height());
@@ -466,11 +469,11 @@ impl FrameRef {
 
 /// Put the new window on the window list beside `oldwin`, allocating one when
 /// the caller did not bring its own, and give it a frame.
-fn insert_window(flags: c_int, new_wp: Option<Win>, oldwin: Win, _vertical: bool) -> Win {
-    let below = flags & WSP_TOP == 0
-        && (flags & WSP_BOT != 0
-            || flags & WSP_BELOW != 0
-            || (flags & WSP_ABOVE == 0 && split_after(_vertical)));
+fn insert_window(flags: SplitFlags, new_wp: Option<Win>, oldwin: Win, _vertical: bool) -> Win {
+    let below = !flags.has(SplitFlags::TOP)
+        && (flags.has(SplitFlags::BOT)
+            || flags.has(SplitFlags::BELOW)
+            || (!flags.has(SplitFlags::ABOVE) && split_after(_vertical)));
     let after = if below { Some(oldwin) } else { oldwin.prev() };
     let Some(wp) = new_wp else {
         let wp = win_alloc(after, false);
@@ -517,7 +520,7 @@ fn split_after(vertical: bool) -> bool {
 /// Put the new window's frame into the tree: answer the frame the split is
 /// happening in, the new window's frame, and whether it goes before.
 fn split_frame(
-    flags: c_int,
+    flags: SplitFlags,
     window: Win,
     oldwin: Win,
     toplevel: bool,
@@ -530,7 +533,7 @@ fn split_frame(
             || (c_int::from(top.fr_layout()) == FR_ROW && vertical);
         let frp = if same_axis {
             let first = top.child().expect("a row or column has a child");
-            if flags & WSP_BOT != 0 {
+            if flags.has(SplitFlags::BOT) {
                 frames(Some(first))
                     .last()
                     .expect("a frame's sibling list holds at least itself")
@@ -540,11 +543,11 @@ fn split_frame(
         } else {
             top
         };
-        (frp, flags & WSP_TOP != 0)
+        (frp, flags.has(SplitFlags::TOP))
     } else {
-        let before = if flags & WSP_BELOW != 0 {
+        let before = if flags.has(SplitFlags::BELOW) {
             false
-        } else if flags & WSP_ABOVE != 0 {
+        } else if flags.has(SplitFlags::ABOVE) {
             true
         } else {
             !split_after(vertical)
@@ -593,7 +596,7 @@ fn split_frame(
 /// Hand out the columns for a `:vsplit`.
 #[expect(clippy::too_many_arguments, reason = "upstream's one long arm")]
 fn size_vertical(
-    flags: c_int,
+    flags: SplitFlags,
     window: Win,
     oldwin: Win,
     curfrp: FrameRef,
@@ -635,14 +638,14 @@ fn size_vertical(
         oldwin.set_w_vsep_width(1);
     }
     if toplevel {
-        if flags & WSP_BOT != 0 {
+        if flags.has(SplitFlags::BOT) {
             curfrp.set_vsep(true);
         }
-        let sep = c_int::from(flags & WSP_TOP != 0);
+        let sep = c_int::from(flags.has(SplitFlags::TOP));
         new_width(
             curfrp,
             curfrp.fr_width() - (room.new_size + sep),
-            flags & WSP_TOP != 0,
+            flags.has(SplitFlags::TOP),
             false,
         );
     } else {
@@ -661,7 +664,7 @@ fn size_vertical(
 /// Hand out the rows for a `:split`.
 #[expect(clippy::too_many_arguments, reason = "upstream's one long arm")]
 fn size_horizontal(
-    flags: c_int,
+    flags: SplitFlags,
     window: Win,
     oldwin: Win,
     curfrp: FrameRef,
@@ -696,20 +699,20 @@ fn size_horizontal(
     if toplevel {
         let mut new_fr_height = curfrp.fr_height() - room.new_size;
         if is_stl_global {
-            if flags & WSP_BOT != 0 {
+            if flags.has(SplitFlags::BOT) {
                 curfrp.add_hsep();
             } else {
                 new_fr_height -= 1;
             }
         } else {
-            if !(flags & WSP_BOT != 0 && p_ls() == 0 as OptInt) {
+            if !(flags.has(SplitFlags::BOT) && p_ls() == 0 as OptInt) {
                 new_fr_height -= STATUS_HEIGHT;
             }
-            if flags & WSP_BOT != 0 {
+            if flags.has(SplitFlags::BOT) {
                 curfrp.add_statusline();
             }
         }
-        new_height(curfrp, new_fr_height, flags & WSP_TOP != 0, false);
+        new_height(curfrp, new_fr_height, flags.has(SplitFlags::TOP), false);
     } else {
         win_new_height(oldwin, room.oldwin_height - (room.new_size + STATUS_HEIGHT));
     }
@@ -728,7 +731,7 @@ fn size_horizontal(
     } else {
         wp.set_w_winrow(oldwin.w_winrow() + oldwin.w_height() + STATUS_HEIGHT);
         wp.set_w_status_height(old_status_height);
-        if flags & WSP_BOT == 0 {
+        if !flags.has(SplitFlags::BOT) {
             oldwin.set_w_status_height(STATUS_HEIGHT);
         }
     }
@@ -740,7 +743,7 @@ fn size_horizontal(
 // Copying a window
 
 /// Make window `newp` a copy of window `oldp`, from `win_init()`.
-pub fn win_init(newp: Win, oldp: Win, flags: c_int) {
+pub fn win_init(newp: Win, oldp: Win, flags: SplitFlags) {
     let (newp, oldp) = (newp, oldp);
     let buf = oldp.buffer();
     newp.set_w_buffer(buf);
@@ -760,7 +763,7 @@ pub fn win_init(newp: Win, oldp: Win, flags: c_int) {
     newp.set_w_fraction(oldp.w_fraction());
     newp.set_w_prev_fraction_row(oldp.w_prev_fraction_row());
     copy_jumplist(oldp, newp);
-    if flags & WSP_NEWLOC != 0 {
+    if flags.has(SplitFlags::NEWLOC) {
         // Don't copy the location list.
         newp.set_w_llist(None);
         newp.set_w_llist_ref(None);

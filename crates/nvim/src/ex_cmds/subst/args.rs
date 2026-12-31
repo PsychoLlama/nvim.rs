@@ -26,7 +26,8 @@ use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::option::vars::p_magic;
 use crate::regexp::RegMMatch;
 use crate::regexp::{RE_LAST, RE_SEARCH, RE_SUBST, regtilde_owned, skip_regexp_in_place};
-use crate::search::{SEARCH_HIS, search_regcomp_owned};
+use crate::search::SearchFlags;
+use crate::search::search_regcomp_owned;
 use crate::types::{CmdIdx, ColNr, ExArg, Failed};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
@@ -314,7 +315,7 @@ pub(super) fn parse_sub(
         return Err(SubError::NotModifiable);
     }
 
-    let options = if cmdpreview_ns > 0 { 0 } else { SEARCH_HIS };
+    let options = SearchFlags::HIS.when(cmdpreview_ns <= 0);
     // `:smagic` and `:snomagic` force 'magic' for the pattern -- and only
     // for it: the replacement, and any search a `\=` expression in it
     // runs, follow the option.

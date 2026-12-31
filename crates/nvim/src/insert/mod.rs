@@ -281,18 +281,18 @@ state_record! {
 }
 pub(crate) const INPUT_BUFLEN: ::core::ffi::c_int = 100 as ::core::ffi::c_int;
 
-/// `insertchar()` flags — upstream's anonymous enum in `insert.h`.
-///
-/// A C `int`: `insertchar` and `internal_format` take the set as one.
-pub(crate) type InscharFlags = ::core::ffi::c_int;
+crate::flag_set! {
+    /// How `insertchar()` treats the text around the character.
+    pub(crate) struct InsertCharFlags;
 
-/// force formatting
-pub(crate) const INSCHAR_FORMAT: InscharFlags = 1;
-/// format comments
-pub(crate) const INSCHAR_DO_COM: InscharFlags = 2;
-/// the character was typed just after CTRL-V
-pub(crate) const INSCHAR_CTRLV: InscharFlags = 4;
-/// do not use `'formatexpr'`
-pub(crate) const INSCHAR_NO_FEX: InscharFlags = 8;
-/// format comments with a list or second-line indent
-pub(crate) const INSCHAR_COM_LIST: InscharFlags = 16;
+    /// Force formatting.
+    const FORMAT = 1;
+    /// Format comments.
+    const DO_COM = 2;
+    /// The character was typed just after CTRL-V.
+    const CTRLV = 4;
+    /// Do not use 'formatexpr'.
+    const NO_FEX = 8;
+    /// Format comments with a list or second-line indent.
+    const COM_LIST = 16;
+}

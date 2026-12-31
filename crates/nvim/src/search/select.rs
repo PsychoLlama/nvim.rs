@@ -14,7 +14,7 @@ use crate::normal::{
 };
 use crate::option::vars::P_SEL;
 use crate::regexp::RE_SEARCH;
-use crate::search::{SEARCH_END, SEARCH_KEEP};
+use crate::search::SearchFlags;
 
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
@@ -55,11 +55,7 @@ fn search_around(
 
         // Looking backwards for a pattern that is not zero-width, the
         // end of the match is what has to be recorded.
-        let flags = if !forwards && !zero_width {
-            SEARCH_END
-        } else {
-            0
-        };
+        let flags = SearchFlags::END.when(!forwards && !zero_width);
         end_pos = pos;
 
         // Wrapping should not occur in the first round.
@@ -74,7 +70,7 @@ fn search_around(
             if forwards { FORWARD } else { BACKWARD },
             pat,
             if i != 0 { count } else { 1 },
-            SEARCH_KEEP | flags,
+            SearchFlags::KEEP | flags,
             RE_SEARCH,
             p_magic(),
             None,

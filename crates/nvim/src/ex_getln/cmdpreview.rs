@@ -82,7 +82,7 @@ pub(crate) fn cmdpreview_open_win(cmdpreview_buf: Buf) -> Option<Win> {
 
     if win_split(
         ::core::ffi::c_int::try_from(p_cwh()).unwrap_or(::core::ffi::c_int::MAX),
-        WSP_BOT,
+        SplitFlags::BOT,
     )
     .is_err()
     {
@@ -192,7 +192,7 @@ pub(crate) fn cmdpreview_prepare(cpinfo: &mut CpInfo) {
     // No search highlighting during a live substitution.
     P_HLS.set(false);
     // Disable the :leftabove/:botright, :tab and swap-file modifiers.
-    cmdmod_set_split(0);
+    cmdmod_set_split(SplitFlags::NONE);
     cmdmod_set_tab(0);
     cmdmod_add_flags(CmdModFlags::NOSWAPFILE);
 

@@ -11,6 +11,7 @@ use super::wrappers::arg_number_chk;
 use crate::narrow::number_as_lnum;
 use crate::option::SavedCpo;
 use crate::option::vars::p_magic;
+use crate::search::SearchFlags;
 use crate::types::ColNr;
 
 use crate::cursor::check_cursor;
@@ -27,9 +28,7 @@ use crate::memory::ThinCString;
 use crate::os::libc::int64_t;
 use crate::pos::equalpos;
 use crate::profile::profile_setlimit;
-use crate::search::{
-    BACKWARD, FORWARD, SEARCH_COL, SEARCH_END, SEARCH_KEEP, SEARCH_START, search_in_current,
-};
+use crate::search::{BACKWARD, FORWARD, search_in_current};
 use crate::semsg;
 use crate::types::{Direction, Failed, LineNr, Pos, TypVal, VarNumber};
 use crate::winlayer::Win;
@@ -174,7 +173,7 @@ fn search_cmn(
     let _wrapscan = SavedWrapScan::new();
     let mut lnum_stop: LineNr = LineNr::ZERO;
     let mut time_limit: int64_t = 0;
-    let mut options = SEARCH_KEEP as c_int;
+    let mut options = SearchFlags::KEEP;
     let mut use_skip = false;
 
     // A copy: {skip} runs user code between two searches, and the search
@@ -184,13 +183,13 @@ fn search_cmn(
     let dir = search_direction(args.get(1), flagsp)?;
     let flags = *flagsp;
     if flags & SP_START != 0 {
-        options |= SEARCH_START as c_int;
+        options |= SearchFlags::START;
     }
     if flags & SP_END != 0 {
-        options |= SEARCH_END as c_int;
+        options |= SearchFlags::END;
     }
     if flags & SP_COLUMN != 0 {
-        options |= SEARCH_COL as c_int;
+        options |= SearchFlags::COL;
     }
 
     // The optional {stopline}, {timeout} and {skip} arguments. Each is
@@ -264,7 +263,7 @@ fn search_cmn(
             break;
         }
         // Clear the start flag so that the next round moves on.
-        options &= !(SEARCH_START as c_int);
+        options -= SearchFlags::START;
     }
 
     let mut retval = 0;
@@ -342,7 +341,7 @@ pub fn f_searchdecl(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
         }
     }
     if !error && let Some(name) = name {
-        let found = find_decl_of(name, locally, thisblock, SEARCH_KEEP as c_int);
+        let found = find_decl_of(name, locally, thisblock, SearchFlags::KEEP);
         // 0 when the declaration was found.
         result.write_number(VarNumber::from(!found));
     }
@@ -478,7 +477,7 @@ pub fn do_searchpair(
     let _cpo = SavedCpo::empty_under_user_code();
     let mut retval = 0;
     let mut nest = 1;
-    let mut options = SEARCH_KEEP as c_int;
+    let mut options = SearchFlags::KEEP;
 
     let tm = profile_setlimit(time_limit);
 
@@ -492,7 +491,7 @@ pub fn do_searchpair(
     };
 
     if flags & SP_START != 0 {
-        options |= SEARCH_START as c_int;
+        options |= SearchFlags::START;
     }
     let use_skip = skip.is_some_and(eval_expr_valid_arg);
 
@@ -541,7 +540,7 @@ pub fn do_searchpair(
         foundpos = pos;
 
         // Clear the start flag so that the next round moves on.
-        options &= !(SEARCH_START as c_int);
+        options -= SearchFlags::START;
 
         if use_skip {
             let save_pos = Win::current().w_cursor();

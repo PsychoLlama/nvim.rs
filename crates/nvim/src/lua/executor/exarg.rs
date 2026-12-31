@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cstr::until_nul;
+use crate::window::SplitFlags;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
@@ -23,7 +24,6 @@ use crate::lua::converter::push_typval;
 use crate::message::emsg;
 use crate::types::{CmdIdx, CmdMod, CmdModFlags, ExArg, Failed, TypVal};
 use crate::usercmd::{uc_mods, uc_split_args_iter};
-use crate::window::{WSP_ABOVE, WSP_BELOW, WSP_BOT, WSP_HOR, WSP_TOP, WSP_VERT};
 use luajit::abi::lua_Integer;
 use luajit::stack::{At, Stack};
 
@@ -66,23 +66,23 @@ fn push_cmdmod(stack: &mut Stack, cmod: &CmdMod) {
     set(stack, c"verbose");
 
     let split = cmod.cmod_split;
-    let has = |flag: c_int| split & flag != 0;
-    let split_name: &[u8] = if has(WSP_ABOVE) {
+    let has = |flag: SplitFlags| split.has(flag);
+    let split_name: &[u8] = if has(SplitFlags::ABOVE) {
         b"aboveleft"
-    } else if has(WSP_BELOW) {
+    } else if has(SplitFlags::BELOW) {
         b"belowright"
-    } else if has(WSP_TOP) {
+    } else if has(SplitFlags::TOP) {
         b"topleft"
-    } else if has(WSP_BOT) {
+    } else if has(SplitFlags::BOT) {
         b"botright"
     } else {
         b""
     };
     stack.push_bytes(split_name);
     set(stack, c"split");
-    stack.push_boolean(has(WSP_VERT));
+    stack.push_boolean(has(SplitFlags::VERT));
     set(stack, c"vertical");
-    stack.push_boolean(has(WSP_HOR));
+    stack.push_boolean(has(SplitFlags::HOR));
     set(stack, c"horizontal");
     for (flag, name) in MOD_FLAGS {
         stack.push_boolean(cmod.cmod_flags.has(flag));

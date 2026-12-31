@@ -113,11 +113,11 @@ pub(crate) fn diff_file_internal(
 pub(crate) fn diff_rules() -> Rules {
     let flags = DIFF_FLAGS.get();
     Rules {
-        ignore_case: flags & DIFF_ICASE != 0,
-        ignore_blank_lines: flags & DIFF_IBLANK != 0,
-        ignore_white_amount: flags & DIFF_IWHITE != 0,
-        ignore_white: flags & DIFF_IWHITEALL != 0,
-        ignore_white_at_end: flags & DIFF_IWHITEEOL != 0,
+        ignore_case: flags.has(DiffFlags::ICASE),
+        ignore_blank_lines: flags.has(DiffFlags::IBLANK),
+        ignore_white_amount: flags.has(DiffFlags::IWHITE),
+        ignore_white: flags.has(DiffFlags::IWHITEALL),
+        ignore_white_at_end: flags.has(DiffFlags::IWHITEEOL),
     }
 }
 
@@ -194,11 +194,11 @@ fn diff_file_external(names: TempNames<'_>) -> Result<(), Failed> {
     let flags = DIFF_FLAGS.get();
     for (on, text) in [
         (DIFF_A_WORKS.get() != Some(false), &b"-a "[..]),
-        (flags & DIFF_IWHITE != 0, b"-b "),
-        (flags & DIFF_IWHITEALL != 0, b"-w "),
-        (flags & DIFF_IWHITEEOL != 0, b"-Z "),
-        (flags & DIFF_IBLANK != 0, b"-B "),
-        (flags & DIFF_ICASE != 0, b"-i "),
+        (flags.has(DiffFlags::IWHITE), b"-b "),
+        (flags.has(DiffFlags::IWHITEALL), b"-w "),
+        (flags.has(DiffFlags::IWHITEEOL), b"-Z "),
+        (flags.has(DiffFlags::IBLANK), b"-B "),
+        (flags.has(DiffFlags::ICASE), b"-i "),
     ] {
         if on {
             cmd.extend_from_slice(text);

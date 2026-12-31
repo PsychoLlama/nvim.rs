@@ -9,8 +9,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::change::OPENLINE_FORCE_INDENT;
-use crate::change::OPENLINE_KEEPTRAIL;
+use crate::change::OpenLineFlags;
 use crate::mbyte::{char_at, char_len, cluster_len};
 use crate::memline::Lines;
 use crate::narrow::len_as_int;
@@ -224,7 +223,7 @@ pub(crate) fn ins_compl_expand_multiple(text: &[u8]) {
     let mut line = lines.next().unwrap_or_default();
     for next in lines {
         insert_chars(line);
-        let flags = OPENLINE_KEEPTRAIL | OPENLINE_FORCE_INDENT;
+        let flags = OpenLineFlags::KEEPTRAIL | OpenLineFlags::FORCE_INDENT;
         let _ = open_line(FORWARD, flags, base_indent, None);
         line = next;
     }

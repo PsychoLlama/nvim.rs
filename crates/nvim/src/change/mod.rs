@@ -99,22 +99,25 @@ pub use self::open_line::*;
 pub use self::splice::*;
 pub use self::text::*;
 
-/// `open_line()`'s `flags` argument -- upstream's anonymous enum in
-/// `change.h`.  Every one is passed in a `c_int` parameter, so `c_int` is
-/// the type that avoids a cast at each use.
-pub const OPENLINE_FORCE_INDENT: ::core::ffi::c_int = 64;
-/// Format the new line with 'textwidth'.
-pub const OPENLINE_FORMAT: ::core::ffi::c_int = 32;
-/// `second_indent` is a comment-leader length, not an indent.
-pub const OPENLINE_COM_LIST: ::core::ffi::c_int = 16;
-/// Move marks that were on the old line to the new one.
-pub const OPENLINE_MARKFIX: ::core::ffi::c_int = 8;
-/// Keep trailing white space on the old line.
-pub const OPENLINE_KEEPTRAIL: ::core::ffi::c_int = 4;
-/// Copy the 'comments' leader onto the new line.
-pub const OPENLINE_DO_COM: ::core::ffi::c_int = 2;
-/// Delete the white space the split left behind.
-pub const OPENLINE_DELSPACES: ::core::ffi::c_int = 1;
+crate::flag_set! {
+    /// How `open_line()` splits the line and fills the new one.
+    pub struct OpenLineFlags;
+
+    /// Delete the white space the split left behind.
+    const DELSPACES = 1;
+    /// Copy the 'comments' leader onto the new line.
+    const DO_COM = 2;
+    /// Keep trailing white space on the old line.
+    const KEEPTRAIL = 4;
+    /// Move marks that were on the old line to the new one.
+    const MARKFIX = 8;
+    /// `second_line_indent` is a comment-leader length, not an indent.
+    const COM_LIST = 16;
+    /// Format the new line with 'textwidth'.
+    const FORMAT = 32;
+    /// Indent by `second_line_indent`, without autoindenting.
+    const FORCE_INDENT = 64;
+}
 
 pub const COM_NEST: u8 = b'n';
 pub const COM_BLANK: u8 = b'b';

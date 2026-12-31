@@ -33,8 +33,8 @@ use crate::types::{
 use crate::ui::state::UI_MULTIGRID;
 use crate::ui::ui_has;
 use crate::ui_compositor::ui_comp_remove_grid;
+use crate::window::SplitFlags;
 use crate::window::{
-    WSP_ABOVE, WSP_BELOW, WSP_BOT, WSP_HOR, WSP_NOENTER, WSP_TOP, WSP_VERT,
     check_split_disallowed_err, clear_float_config, find_altwin, goto_tabpage_win,
     lastwin_nofloating, merge_win_config, only_window, update_last_status, win_append,
     win_comp_pos, win_find_tabpage, win_goto, win_locked, win_remove, win_set_buf,

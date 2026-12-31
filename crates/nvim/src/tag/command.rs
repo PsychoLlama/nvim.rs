@@ -578,15 +578,15 @@ impl DoTag {
         let mut flags = match &name[..] {
             [b'/', rest @ ..] if !self.no_regexp => {
                 *name = XString::from_bytes(rest);
-                TAG_REGEXP
+                TagFlags::REGEXP
             }
-            _ => TAG_NOIC,
+            _ => TagFlags::NOIC,
         };
         if self.verbose {
-            flags |= TAG_VERBOSE;
+            flags |= TagFlags::VERBOSE;
         }
         if !self.use_tfu {
-            flags |= TAG_NO_TAGFUNC;
+            flags |= TagFlags::NO_TAGFUNC;
         }
 
         let buf_ffname = self.buf_ffname.as_ref().map(XString::as_cstr);

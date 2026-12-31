@@ -17,7 +17,7 @@ use crate::types::CmdIdx;
 use crate::types::DictBuilder;
 use crate::types::{CmdLine, ExArgt};
 use crate::winlayer::Buf;
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 
 /// A `:map`-family right-hand side is one opaque string, however much
 /// whitespace it contains, so the arguments are exactly "lhs" and "rhs".
@@ -129,15 +129,15 @@ fn parse_mods(cmdmod: &CmdMod) -> ApiDict {
     ]);
 
     let flag = |mask: CmdModFlags| Object::boolean(cmdmod.cmod_flags.has(mask));
-    let split_flag = |mask: c_int| Object::boolean(cmdmod.cmod_split & mask != 0);
+    let split_flag = |flag: SplitFlags| Object::boolean(cmdmod.cmod_split.has(flag));
     // The four placements are mutually exclusive; no modifier is "".
-    let split: &CStr = if cmdmod.cmod_split & WSP_BOT != 0 {
+    let split: &CStr = if cmdmod.cmod_split.has(SplitFlags::BOT) {
         c"botright"
-    } else if cmdmod.cmod_split & WSP_TOP != 0 {
+    } else if cmdmod.cmod_split.has(SplitFlags::TOP) {
         c"topleft"
-    } else if cmdmod.cmod_split & WSP_BELOW != 0 {
+    } else if cmdmod.cmod_split.has(SplitFlags::BELOW) {
         c"belowright"
-    } else if cmdmod.cmod_split & WSP_ABOVE != 0 {
+    } else if cmdmod.cmod_split.has(SplitFlags::ABOVE) {
         c"aboveleft"
     } else {
         c""
@@ -166,8 +166,8 @@ fn parse_mods(cmdmod: &CmdMod) -> ApiDict {
         (c"keeppatterns", flag(CmdModFlags::KEEPPATTERNS)),
         (c"lockmarks", flag(CmdModFlags::LOCKMARKS)),
         (c"noswapfile", flag(CmdModFlags::NOSWAPFILE)),
-        (c"vertical", split_flag(WSP_VERT)),
-        (c"horizontal", split_flag(WSP_HOR)),
+        (c"vertical", split_flag(SplitFlags::VERT)),
+        (c"horizontal", split_flag(SplitFlags::HOR)),
         (c"split", Object::string(ApiString::from_cstr(split))),
     ])
 }

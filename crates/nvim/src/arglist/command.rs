@@ -19,6 +19,7 @@ use crate::ex_cmds2::CCGD_FORCEIT;
 use crate::ex_cmds2::CCGD_MULTWIN;
 use crate::memline::MlFlags;
 use crate::types::CmdIdx;
+use crate::window::SplitFlags;
 use crate::winlayer::{Buf, Win};
 
 // ---------------------------------------------------------------------------
@@ -162,7 +163,7 @@ pub fn do_argfile(excmd: &mut ExArg, argn: c_int) {
     setpcmark();
     if is_split_cmd || CMDMOD.with(|m| m.cmod_tab) != 0 {
         // Split the window, or create a new tab page, first.
-        if win_split(0, 0).is_err() {
+        if win_split(0, SplitFlags::NONE).is_err() {
             return;
         }
         // RESET_BINDING: the new window scrolls and cursors on its own.

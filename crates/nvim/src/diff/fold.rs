@@ -119,7 +119,7 @@ pub fn diff_status(window: Win, lnum: LineNr) -> Status {
 
     // Line matching is deferred until a block is actually on screen.
     let on_screen = lnum >= window.w_topline() && lnum < window.w_botline();
-    let has_budget = on_screen && DIFF_FLAGS.get() & DIFF_LINEMATCH != 0;
+    let has_budget = on_screen && DIFF_FLAGS.get().has(DiffFlags::LINEMATCH);
     let align_up_to = has_budget.then(|| LINEMATCH_LINES.get());
     let texts = tp.diff_texts();
     let mut status =
@@ -133,7 +133,7 @@ pub fn diff_status(window: Win, lnum: LineNr) -> Status {
 /// The number of filler lines above `lnum`, or 0 when `'diffopt'` has no
 /// `filler`.
 pub fn diff_check_fill(window: Win, lnum: LineNr) -> c_int {
-    if DIFF_FLAGS.get() & DIFF_FILLER == 0 {
+    if !DIFF_FLAGS.get().has(DiffFlags::FILLER) {
         return 0;
     }
     diff_status(window, lnum).filler.max(0)

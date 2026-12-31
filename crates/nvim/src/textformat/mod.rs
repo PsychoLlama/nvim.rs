@@ -10,7 +10,7 @@
 //! | `auto` | 'formatoptions' `a` | reflow the paragraph after every change |
 //! | `para` | all three | where a paragraph ends, and whether two lines share a leader |
 //!
-//! The parent keeps the `FO_*` / `COM_*` / `OPENLINE_*` vocabulary,
+//! The parent keeps the `FO_*` / `COM_*` / `OpenLineFlags` vocabulary,
 //! [`has_format_option`] (which every one of those files asks) and
 //! [`comp_textwidth`] (the margin they are all measured against).
 
@@ -38,7 +38,7 @@ mod wrap;
 pub use self::auto::*;
 pub(crate) use self::lines::*;
 pub(crate) use self::para::*;
-pub use self::wrap::*;
+pub(crate) use self::wrap::*;
 
 // The 'formatoptions' flag letters this family reads. Each is the option's
 // own spelling, so a flag test is `has_format_option(FoFlag::WRAP)`.

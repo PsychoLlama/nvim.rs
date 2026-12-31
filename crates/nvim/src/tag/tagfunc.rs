@@ -48,7 +48,7 @@ pub(crate) enum TagfuncAnswer {
 /// is the caller's copy of the buffer name the function is told about.
 pub(crate) fn find_tagfunc_tags(
     pat: &CStr,
-    flags: c_int,
+    flags: TagFlags,
     buf_ffname: Option<&CStr>,
 ) -> TagfuncAnswer {
     if !Buf::current().read().b_p_tfu.is_set() {
@@ -60,8 +60,8 @@ pub(crate) fn find_tagfunc_tags(
     let mut flag_string = Vec::with_capacity(3);
     for (wanted, flag) in [
         (G_TAG_AT_CURSOR.get(), b'c'),
-        (flags & TAG_INS_COMP != 0, b'i'),
-        (flags & TAG_REGEXP != 0, b'r'),
+        (flags.has(TagFlags::INS_COMP), b'i'),
+        (flags.has(TagFlags::REGEXP), b'r'),
     ] {
         if wanted {
             flag_string.push(flag);
@@ -69,7 +69,7 @@ pub(crate) fn find_tagfunc_tags(
     }
 
     let info = tv_dict_alloc_lock(VarLock::Fixed);
-    if flags & TAG_INS_COMP == 0 {
+    if !flags.has(TagFlags::INS_COMP) {
         // The tag stack entry the jump came from, whose `user_data` the
         // function may want. One past the top means nothing was popped,
         // so the newest entry is the interesting one.
@@ -154,7 +154,7 @@ pub(crate) fn find_tagfunc_tags(
 ///
 /// Answers `None` when the dictionary is missing `name`, `filename` or
 /// `cmd`, or its `cmd` cannot be stored in a tag line.
-fn tag_of(d: &Dict, flags: c_int) -> Option<Found> {
+fn tag_of(d: &Dict, flags: TagFlags) -> Option<Found> {
     let fields = string_fields(d);
     let mut name = None;
     let mut fname = None;
@@ -179,7 +179,7 @@ fn tag_of(d: &Dict, flags: c_int) -> Option<Found> {
     };
     let cmdkind = tagfunc_cmd_kind(cmd)?;
 
-    if flags & TAG_NAMES != 0 {
+    if flags.has(TagFlags::NAMES) {
         // Only the name is wanted.
         return Some(Found::new(name.to_bytes().to_vec(), MT_GL_OTH));
     }

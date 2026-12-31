@@ -8,14 +8,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::change::OPENLINE_COM_LIST;
-use crate::change::OPENLINE_DELSPACES;
-use crate::change::OPENLINE_DO_COM;
-use crate::change::OPENLINE_FORMAT;
-use crate::change::OPENLINE_KEEPTRAIL;
-use crate::change::OPENLINE_MARKFIX;
+use crate::change::OpenLineFlags;
 use crate::indent::INDENT_SET;
 use crate::indent::SIN_CHANGED;
+use crate::insert::InsertCharFlags;
 use crate::mbyte::Codepoint;
 use crate::memline::Lines;
 use crate::winlayer::{Buf, Win};
@@ -31,7 +27,6 @@ use crate::drawscreen::{UPD_VALID, redraw_curbuf_later};
 use crate::indent::{change_indent, get_number_indent, set_indent};
 use crate::input::state::GOT_INT;
 use crate::insert::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_START};
-use crate::insert::{INSCHAR_COM_LIST, INSCHAR_DO_COM, INSCHAR_FORMAT};
 use crate::insert::{
     backspace_until_column, get_nolist_virtcol, set_can_cindent, undisplay_dollar,
 };
@@ -243,11 +238,11 @@ impl BreakSearch {
     /// `flags` and `fo_ins_blank` between them decide how far back the walk
     /// may go: outside an explicit format, 'formatoptions' `v`/`b` stop it at
     /// the first character the user actually typed in this insert.
-    fn run(&mut self, flags: c_int, fo_ins_blank: bool) {
+    fn run(&mut self, flags: InsertCharFlags, fo_ins_blank: bool) {
         // The character the last step back landed on, read with the step.
         let mut landed: Option<c_int> = None;
         while (!fo_ins_blank && !has_format_option(FoFlag::INS_VI))
-            || flags & INSCHAR_FORMAT != 0
+            || flags.has(InsertCharFlags::FORMAT)
             || Win::current().cursor().lnum() != INS_START.get().lnum
             || Win::current().cursor().col() >= INS_START.get().col
         {
@@ -305,13 +300,13 @@ fn wrap_leader_len() -> i32 {
 ///
 /// `c` is the character about to be inserted, which is not in the buffer yet
 /// and so is counted separately; it may be NUL. `second_indent` is the indent
-/// for the second line of the paragraph, and with `INSCHAR_COM_LIST` in
+/// for the second line of the paragraph, and with `InsertCharFlags::COM_LIST` in
 /// `flags` it is instead the comment leader length handed to `open_line`.
 /// `format_only` suppresses the redraw, for a caller that is going to do one.
-pub fn internal_format(
+pub(crate) fn internal_format(
     textwidth: c_int,
     second_indent: c_int,
-    flags: c_int,
+    flags: InsertCharFlags,
     format_only: bool,
     c: c_int,
 ) {
@@ -327,7 +322,7 @@ pub fn internal_format(
         fo_white_par: has_format_option(FoFlag::WHITE_PAR),
         first_line: true,
         no_leader: false,
-        do_comments: flags & INSCHAR_DO_COM != 0,
+        do_comments: flags.has(InsertCharFlags::DO_COM),
     };
     let has_lbr = win.wo_lbr();
 
@@ -371,11 +366,11 @@ pub fn internal_format(
 #[derive(Debug)]
 struct Wrap {
     textwidth: c_int,
-    /// The second line's indent (or, with `INSCHAR_COM_LIST`, the leader
+    /// The second line's indent (or, with `InsertCharFlags::COM_LIST`, the leader
     /// length for `open_line`); a numbered list may set it on the first
     /// break.
     second_indent: c_int,
-    flags: c_int,
+    flags: InsertCharFlags,
     /// The character about to be inserted, or NUL.
     c: c_int,
     fo_ins_blank: bool,
@@ -406,7 +401,10 @@ impl Wrap {
         }
 
         let leader_len = self.comment_leader_len();
-        if self.flags & INSCHAR_FORMAT == 0 && leader_len == 0 && !has_format_option(FoFlag::WRAP) {
+        if !self.flags.has(InsertCharFlags::FORMAT)
+            && leader_len == 0
+            && !has_format_option(FoFlag::WRAP)
+        {
             return false;
         }
         let startcol = win.cursor().col().get();
@@ -453,7 +451,7 @@ impl Wrap {
     fn comment_leader_len(&mut self) -> i32 {
         if self.no_leader {
             self.do_comments = false;
-        } else if self.flags & INSCHAR_FORMAT == 0 && has_format_option(FoFlag::WRAP_COMS) {
+        } else if !self.flags.has(InsertCharFlags::FORMAT) && has_format_option(FoFlag::WRAP_COMS) {
             self.do_comments = true;
         }
         let leader_len = if self.do_comments {
@@ -555,29 +553,21 @@ impl Wrap {
         (startcol, saved_text)
     }
 
-    /// The `OPENLINE_*` flags a break opens its new line with.
-    fn open_line_flags(&self) -> c_int {
-        OPENLINE_DELSPACES
-            + OPENLINE_MARKFIX
-            + if self.fo_white_par {
-                OPENLINE_KEEPTRAIL
-            } else {
-                0
-            }
-            + if self.do_comments { OPENLINE_DO_COM } else { 0 }
-            + OPENLINE_FORMAT
-            + if self.flags & INSCHAR_COM_LIST != 0 {
-                OPENLINE_COM_LIST
-            } else {
-                0
-            }
+    /// The [`OpenLineFlags`] flags a break opens its new line with.
+    fn open_line_flags(&self) -> OpenLineFlags {
+        OpenLineFlags::DELSPACES
+            | OpenLineFlags::MARKFIX
+            | OpenLineFlags::KEEPTRAIL.when(self.fo_white_par)
+            | OpenLineFlags::DO_COM.when(self.do_comments)
+            | OpenLineFlags::FORMAT
+            | OpenLineFlags::COM_LIST.when(self.flags.has(InsertCharFlags::COM_LIST))
     }
 
     /// Split the line at the cursor. Only insert and delete lines; don't
     /// really redraw the window.
     fn open_broken_line(&mut self) {
         let mut did_do_comment = false;
-        let second_line_indent = if self.flags & INSCHAR_COM_LIST != 0 {
+        let second_line_indent = if self.flags.has(InsertCharFlags::COM_LIST) {
             self.second_indent
         } else {
             OLD_INDENT.get()
@@ -588,7 +578,7 @@ impl Wrap {
             second_line_indent,
             Some(&mut did_do_comment),
         );
-        if self.flags & INSCHAR_COM_LIST == 0 {
+        if !self.flags.has(InsertCharFlags::COM_LIST) {
             OLD_INDENT.set(0);
         }
         // A comment leader was inserted, so a following line may get one
@@ -603,10 +593,10 @@ impl Wrap {
     /// line -- in Insert mode only.
     ///
     /// Auto-wrap of numbered lists. Outside Insert mode -- that is, from
-    /// `format_lines` -- `INSCHAR_COM_LIST` is set and `open_line` has
+    /// `format_lines` -- `InsertCharFlags::COM_LIST` is set and `open_line` has
     /// already done this.
     fn indent_second_line(&mut self, leader_len: i32) {
-        if self.flags & INSCHAR_COM_LIST != 0 {
+        if self.flags.has(InsertCharFlags::COM_LIST) {
             return;
         }
         if self.second_indent < 0 && has_format_option(FoFlag::Q_NUMBER) {
@@ -636,7 +626,7 @@ impl Wrap {
 mod tests {
     use super::*;
 
-    fn wrap(flags: c_int, fo_white_par: bool, do_comments: bool) -> Wrap {
+    fn wrap(flags: InsertCharFlags, fo_white_par: bool, do_comments: bool) -> Wrap {
         Wrap {
             textwidth: 20,
             second_indent: -1,
@@ -654,22 +644,25 @@ mod tests {
 
     #[test]
     fn a_break_opens_its_line_with_what_the_call_and_options_ask() {
-        let base = OPENLINE_DELSPACES | OPENLINE_MARKFIX | OPENLINE_FORMAT;
-        assert_eq!(wrap(0, false, false).open_line_flags(), base);
+        let base = OpenLineFlags::DELSPACES | OpenLineFlags::MARKFIX | OpenLineFlags::FORMAT;
+        assert_eq!(
+            wrap(InsertCharFlags::NONE, false, false).open_line_flags(),
+            base
+        );
         // 'formatoptions' `w`: trailing white space marks a paragraph, so
         // the line being left keeps it.
         assert_eq!(
-            wrap(0, true, false).open_line_flags(),
-            base | OPENLINE_KEEPTRAIL
+            wrap(InsertCharFlags::NONE, true, false).open_line_flags(),
+            base | OpenLineFlags::KEEPTRAIL
         );
         assert_eq!(
-            wrap(0, false, true).open_line_flags(),
-            base | OPENLINE_DO_COM
+            wrap(InsertCharFlags::NONE, false, true).open_line_flags(),
+            base | OpenLineFlags::DO_COM
         );
         // From `format_lines`: the list's leader length rides along.
         assert_eq!(
-            wrap(INSCHAR_COM_LIST, false, false).open_line_flags(),
-            base | OPENLINE_COM_LIST
+            wrap(InsertCharFlags::COM_LIST, false, false).open_line_flags(),
+            base | OpenLineFlags::COM_LIST
         );
     }
 }

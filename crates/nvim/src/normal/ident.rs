@@ -37,6 +37,7 @@ use crate::normal::{
 use crate::option::vars::p_magic;
 use crate::optionstr::{OptString, OptStringRef, local_or_global};
 use crate::os::libc::int64_t;
+use crate::search::SearchFlags;
 use crate::search::state::NO_SMARTCASE;
 use crate::state::MODE_TERMINAL;
 use crate::state::mode::RESTART_EDIT;
@@ -318,7 +319,7 @@ pub(crate) fn nv_ident(cmd_arg: &mut CmdArg) {
         init_history();
         add_to_history(HIST_SEARCH, &out, true, 0);
         let dir = if cmdchar.is('*') { '/' } else { '?' } as c_int;
-        normal_search(cmd_arg, dir, &out, 0, None);
+        normal_search(cmd_arg, dir, &out, SearchFlags::NONE, None);
     } else {
         // `taglist()` and friends need to know the tag came from under
         // the cursor rather than from a command line.

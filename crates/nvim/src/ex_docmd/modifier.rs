@@ -14,6 +14,7 @@ use crate::mbyte::Codepoint;
 use crate::runtime::SID_NONE;
 use crate::types::CmdIdx;
 use crate::types::{CmdFilter, CmdLine};
+use crate::window::SplitFlags;
 use crate::window::tab_index;
 use crate::winlayer::TabPage;
 
@@ -49,7 +50,6 @@ use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::pos::MAXLNUM;
 use crate::regexp::{RE_MAGIC, skip_regexp_at};
 use crate::types::{CmdAddr, CmdMod, CmdModFlags, ExArg, OptInt};
-use crate::window::{WSP_ABOVE, WSP_BELOW, WSP_BOT, WSP_HOR, WSP_TOP, WSP_VERT};
 
 /// One recognised modifier name, for the two callers that only need to know
 /// *whether* a word is one: `modifier_len` and `cmd_exists`.
@@ -168,15 +168,15 @@ impl ExArg<'_> {
                     if !takes(self, b"aboveleft", 3) {
                         break;
                     }
-                    cm.cmod_split |= WSP_ABOVE;
+                    cm.cmod_split |= SplitFlags::ABOVE;
                 }
                 b'b' => {
                     if takes(self, b"belowright", 3) {
-                        cm.cmod_split |= WSP_BELOW;
+                        cm.cmod_split |= SplitFlags::BELOW;
                     } else if takes(self, b"browse", 3) {
                         cm.cmod_flags |= CmdModFlags::BROWSE;
                     } else if takes(self, b"botright", 2) {
-                        cm.cmod_split |= WSP_BOT;
+                        cm.cmod_split |= SplitFlags::BOT;
                     } else {
                         break;
                     }
@@ -207,7 +207,7 @@ impl ExArg<'_> {
                 }
                 b'h' => {
                     if takes(self, b"horizontal", 3) {
-                        cm.cmod_split |= WSP_HOR;
+                        cm.cmod_split |= SplitFlags::HOR;
                     } else if at == self.line.cmd
                         && let Some(after) = check_for_word(&self.line, at, b"hide", 3)
                         && self.line.byte_at(after) != 0
@@ -226,7 +226,7 @@ impl ExArg<'_> {
                     if takes(self, b"lockmarks", 3) {
                         cm.cmod_flags |= CmdModFlags::LOCKMARKS;
                     } else if takes(self, b"leftabove", 5) {
-                        cm.cmod_split |= WSP_ABOVE;
+                        cm.cmod_split |= SplitFlags::ABOVE;
                     } else {
                         break;
                     }
@@ -244,7 +244,7 @@ impl ExArg<'_> {
                     if !takes(self, b"rightbelow", 6) {
                         break;
                     }
-                    cm.cmod_split |= WSP_BELOW;
+                    cm.cmod_split |= SplitFlags::BELOW;
                 }
                 b's' => {
                     if takes(self, b"sandbox", 3) {
@@ -259,7 +259,7 @@ impl ExArg<'_> {
                     if let Some(after) = check_for_word(&self.line, at, b"tab", 3) {
                         self.take_tab(after, cm, skip_only)?;
                     } else if takes(self, b"topleft", 2) {
-                        cm.cmod_split |= WSP_TOP;
+                        cm.cmod_split |= SplitFlags::TOP;
                     } else {
                         break;
                     }
@@ -272,7 +272,7 @@ impl ExArg<'_> {
                 }
                 b'v' => {
                     if takes(self, b"vertical", 4) {
-                        cm.cmod_split |= WSP_VERT;
+                        cm.cmod_split |= SplitFlags::VERT;
                     } else if let Some(after) = check_for_word(&self.line, at, b"verbose", 4) {
                         self.take_verbose(after, cm);
                     } else {
@@ -456,19 +456,19 @@ pub(crate) fn cmdmod_set_tab(tab: c_int) {
     CMDMOD.with_mut(|mods| mods.cmod_tab = tab);
 }
 
-/// The `WSP_*` bits `:aboveleft`, `:vertical` and friends asked for.
-pub(crate) fn cmdmod_split() -> c_int {
+/// The [`SplitFlags`] `:aboveleft`, `:vertical` and friends asked for.
+pub(crate) fn cmdmod_split() -> SplitFlags {
     CMDMOD.with(|mods| mods.cmod_split)
 }
 
 /// Force `bits` on in the split direction, as a `:vertical` in front of the
 /// command would have.
-pub(crate) fn cmdmod_add_split(bits: c_int) {
+pub(crate) fn cmdmod_add_split(bits: SplitFlags) {
     CMDMOD.with_mut(|mods| mods.cmod_split |= bits);
 }
 
 /// See [`cmdmod_split`].
-pub(crate) fn cmdmod_set_split(split: c_int) {
+pub(crate) fn cmdmod_set_split(split: SplitFlags) {
     CMDMOD.with_mut(|mods| mods.cmod_split = split);
 }
 

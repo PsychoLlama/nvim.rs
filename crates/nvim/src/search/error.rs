@@ -2,13 +2,13 @@
 //!
 //! [`searchit`](super::searchit) is the entry point that reports: the walk
 //! under it answers a [`SearchError`], and `searchit` says what the
-//! caller's `SEARCH_MSG` bits ask for, once, with upstream's text.
+//! caller's `SearchFlags::MSG` bits ask for, once, with upstream's text.
 
 #![forbid(unsafe_code)]
 
-use core::ffi::c_int;
+use crate::search::SearchFlags;
 
-use super::{SEARCH_MSG, get_search_pat};
+use super::get_search_pat;
 use crate::message::{E_INTERR, emsg};
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::regexp::Refused;
@@ -44,12 +44,12 @@ pub(crate) enum SearchError {
 const _: () = assert!(size_of::<SearchError>() <= 16);
 
 impl SearchError {
-    /// Say what `options`' `SEARCH_MSG` bits ask for: E383 for a pattern
+    /// Say what `options`' `SearchFlags::MSG` bits ask for: E383 for a pattern
     /// the compiler did not blame under any of them, "not found" only under
     /// both. An interrupt is always said.
-    pub(crate) fn report(self, options: c_int) {
+    pub(crate) fn report(self, options: SearchFlags) {
         match self {
-            Self::Pattern(Refused::Unexplained) if options & SEARCH_MSG != 0 => {
+            Self::Pattern(Refused::Unexplained) if options.has(SearchFlags::MSG) => {
                 let pattern = get_search_pat();
                 let arg0 = msg_bytes(&pattern);
                 semsg!("E383: Invalid search string: {arg0}");
@@ -58,7 +58,7 @@ impl SearchError {
             Self::Interrupted => {
                 emsg(gettext(E_INTERR));
             }
-            Self::NotFound(edge) if options & SEARCH_MSG == SEARCH_MSG => {
+            Self::NotFound(edge) if options.has_all(SearchFlags::MSG) => {
                 let pattern = get_search_pat();
                 let pat = msg_bytes(&pattern);
                 emsg_text(match edge {

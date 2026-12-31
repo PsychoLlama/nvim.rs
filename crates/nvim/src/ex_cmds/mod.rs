@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 use crate::lua::executor::nlua_call_excmd;
+use crate::window::SplitFlags;
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::mbyte::Codepoint;
@@ -257,7 +258,7 @@ pub fn prepare_tagpreview(undo_sync: bool, use_previewpopup: bool) -> bool {
         } else {
             0 as ::core::ffi::c_int
         },
-        0 as ::core::ffi::c_int,
+        SplitFlags::NONE,
     )
     .is_err()
     {

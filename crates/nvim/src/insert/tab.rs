@@ -21,6 +21,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::change::OpenLineFlags;
 use crate::charset::skip;
 use crate::cstr::byte_at;
 use crate::indent::INDENT_DEC;
@@ -33,7 +34,6 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
 
 use super::*;
-use crate::change::OPENLINE_DO_COM;
 use crate::option::cpo_has;
 use crate::option::defs::{CpoFlag, FoFlag};
 use crate::types::Failed;
@@ -352,11 +352,7 @@ pub(crate) fn ins_eol(c: Key) -> Result<(), Failed> {
     }
 
     redo_append_str(NL_STR.to_bytes());
-    let comments = if has_format_option(FoFlag::RET_COMS) {
-        OPENLINE_DO_COM
-    } else {
-        0
-    };
+    let comments = OpenLineFlags::DO_COM.when(has_format_option(FoFlag::RET_COMS));
     let indent = OLD_INDENT.get();
     let opened = open_line(FORWARD, comments, indent, None);
     OLD_INDENT.set(0);

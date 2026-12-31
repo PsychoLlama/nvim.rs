@@ -88,15 +88,27 @@ pub(crate) use self::command::*;
 pub const LSIZE: usize = 512;
 /// The longest match list `:help` will show.
 pub const TAG_MANY: ::core::ffi::c_int = 300;
-pub const TAG_NO_TAGFUNC: ::core::ffi::c_int = 256;
-pub const TAG_KEEP_LANG: ::core::ffi::c_int = 128;
-pub const TAG_INS_COMP: ::core::ffi::c_int = 64;
-pub const TAG_VERBOSE: ::core::ffi::c_int = 32;
-pub const TAG_NOIC: ::core::ffi::c_int = 8;
-pub const TAG_REGEXP: ::core::ffi::c_int = 4;
-pub const TAG_NAMES: ::core::ffi::c_int = 2;
-/// `find_tags` flags.
-pub const TAG_HELP: ::core::ffi::c_int = 1;
+crate::flag_set! {
+    /// What a tag search looks for and how it reports it.
+    pub struct TagFlags;
+
+    /// Only search for help tags.
+    const HELP = 1;
+    /// Only answer the name of each tag.
+    const NAMES = 2;
+    /// The pattern is a regexp.
+    const REGEXP = 4;
+    /// Don't always ignore case.
+    const NOIC = 8;
+    /// Give messages verbosely.
+    const VERBOSE = 32;
+    /// The search is for Insert mode completion.
+    const INS_COMP = 64;
+    /// Keep the current help language.
+    const KEEP_LANG = 128;
+    /// Don't call 'tagfunc'.
+    const NO_TAGFUNC = 256;
+}
 /// Why a tag command stopped, and the message that says so. Reported
 /// once, by [`do_tag`].
 #[derive(Debug, thiserror::Error)]

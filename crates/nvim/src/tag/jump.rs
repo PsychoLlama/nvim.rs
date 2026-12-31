@@ -19,11 +19,13 @@ use crate::option::defs::CpoFlag;
 use crate::option::vars::P_PVP;
 use crate::os::fs::path_exists;
 use crate::regexp::skip_regexp_at;
-use crate::search::{SEARCH_KEEP, do_search_in};
+use crate::search::SearchFlags;
+use crate::search::do_search_in;
 use crate::strings::{FmtArg, format_into};
 use crate::tag::LSIZE;
 use crate::types::Failed;
-use crate::window::{WSP_VERT, tab_index};
+use crate::window::SplitFlags;
+use crate::window::tab_index;
 use crate::winlayer::TabPage;
 use crate::winlayer::{Buf, Win, WinId};
 use core::ffi::{CStr, c_int, c_uint};
@@ -256,7 +258,7 @@ impl Jump<'_> {
         // 'switchbuf' may ask for the new window to be a vertical
         // split, or for a whole new tab page.
         if switchbuf & OPT_SWB_FLAG_VSPLIT as c_uint != 0 {
-            cmdmod_add_split(WSP_VERT);
+            cmdmod_add_split(SplitFlags::VERT);
         }
         if switchbuf & OPT_SWB_FLAG_NEWTAB as c_uint != 0 && cmdmod_tab() == 0 {
             cmdmod_set_tab(tab_index(TabPage::current()) + 1);
@@ -277,11 +279,7 @@ impl Jump<'_> {
         let save_no_hlsearch = NO_HLSEARCH.get();
         // With 't' in 'cpoptions' the tag's pattern becomes the one
         // "n" repeats; without it, the pattern is not stored.
-        let search_options = if !cpo_has(CpoFlag::TAGPAT) {
-            SEARCH_KEEP as c_int
-        } else {
-            0
-        };
+        let search_options = SearchFlags::KEEP.when(!cpo_has(CpoFlag::TAGPAT));
 
         let retval = if self.pattern.is_whole_search() {
             self.search(search_options)
@@ -290,7 +288,7 @@ impl Jump<'_> {
             Ok(())
         };
 
-        if search_options != 0 {
+        if !search_options.is_empty() {
             set_no_hlsearch(save_no_hlsearch);
         }
         retval
@@ -298,7 +296,7 @@ impl Jump<'_> {
 
     /// Search for the tag's pattern, guessing at it if it is not there;
     /// E434 when there is nothing to guess from.
-    fn search(&mut self, search_options: c_int) -> Result<(), Failed> {
+    fn search(&mut self, search_options: SearchFlags) -> Result<(), Failed> {
         let save_p_ws = p_ws();
         let save_p_ic = p_ic();
         let save_p_scs = p_scs();
@@ -364,7 +362,7 @@ impl Jump<'_> {
     ///
     /// (Upstream calls `test_for_static` here and drops the answer; it
     /// has no side effects, so it is not repeated.)
-    fn guess(&mut self, name: &[u8], search_options: c_int) -> Found {
+    fn guess(&mut self, name: &[u8], search_options: SearchFlags) -> Found {
         // "^func  ("
         let found = self.pattern.search_for(b"^%s\\s\\*(", name, search_options)
             // "^char * \<func  ("
@@ -428,7 +426,7 @@ impl Pattern {
     }
 
     /// Run the command as a search, its first byte the delimiter.
-    fn search(&mut self, options: c_int) -> bool {
+    fn search(&mut self, options: SearchFlags) -> bool {
         let delim = c_int::from(self.buf[0]);
         // A tag's search is always 'nomagic'.
         do_search_in(&self.buf[1..], delim, delim, options, false).is_some()
@@ -438,7 +436,7 @@ impl Pattern {
     ///
     /// The guess is cut where the buffer ends, as upstream's `snprintf`
     /// cut it.
-    fn search_for(&mut self, fmt: &[u8], name: &[u8], options: c_int) -> bool {
+    fn search_for(&mut self, fmt: &[u8], name: &[u8], options: SearchFlags) -> bool {
         self.len = format_into(&mut self.buf, fmt, &[FmtArg::Str(name)]);
         let slash = c_int::from(b'/');
         do_search_in(&self.buf, slash, slash, options, false).is_some()

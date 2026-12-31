@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::search::SearchFlags;
 use core::ffi::c_int;
 
 use crate::change::change_line;
@@ -16,7 +17,7 @@ use crate::message::emsg;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::len_as_int;
 use crate::option::vars::{P_WS, p_magic, p_ws};
-use crate::search::{SEARCH_KEEP, do_search};
+use crate::search::do_search;
 use crate::semsg;
 use crate::types::{ExArg, LineNr, Pos};
 use crate::undo::u_save_cursor;
@@ -72,7 +73,7 @@ pub fn ex_spellrepall(_excmd: &mut ExArg) {
             slash,
             &frompat,
             1,
-            SEARCH_KEEP,
+            SearchFlags::KEEP,
             p_magic(),
             None,
         );

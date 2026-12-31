@@ -276,7 +276,7 @@ impl Relayout {
     /// Put the window back into the layout as a split of its parent, and
     /// undo the detachment if that does not work.
     fn insert(&mut self) -> Result<Applied, Refusal> {
-        let flags = win_split_flags(self.split, self.parent.is_none()) | WSP_NOENTER;
+        let flags = win_split_flags(self.split, self.parent.is_none()) | SplitFlags::NOENTER;
         self.parent_tp = match self.parent_id {
             None => Some(TabPage::current()),
             Some(parent) => win_find_tabpage(parent),
@@ -313,7 +313,7 @@ impl Relayout {
 
     /// [`win_split_ins`] inside whichever window the split goes into,
     /// putting the moved window back in its old place if it refuses.
-    fn split_ins(&mut self, flags: c_int) -> bool {
+    fn split_ins(&mut self, flags: SplitFlags) -> bool {
         let need_switch = self.parent.is_some_and(|parent| !parent.is_current());
         let switch = need_switch.then(|| {
             let parent_tp = expect_tab(self.parent_tp);

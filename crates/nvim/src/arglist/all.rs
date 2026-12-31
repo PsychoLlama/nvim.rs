@@ -15,12 +15,13 @@ use crate::ex_cmds::EcmdFlags;
 use crate::ex_cmds::newlnum;
 use crate::guard::{Allow, Lock, Suppress};
 use crate::types::CmdIdx;
+use crate::window::SplitFlags;
 use crate::window::valid_tab;
 use crate::window::valid_win;
 use crate::winlayer::{TabId, WinId};
 
 use crate::types::Failed;
-use crate::window::{WSP_BELOW, WSP_ROOM, goto_tab};
+use crate::window::goto_tab;
 use crate::winlayer::{TabPage, Win, first_tab, first_window, last_window, windows};
 
 /// What the two passes of `:all` share. A stack local of [`do_arg_all`],
@@ -301,7 +302,7 @@ fn open_window_for_arg(
         // Split the current window, taking space from all of them.
         let p_ea_save = p_ea();
         P_EA.set(true);
-        let split_ret = win_split(0, WSP_ROOM | WSP_BELOW);
+        let split_ret = win_split(0, SplitFlags::ROOM | SplitFlags::BELOW);
         P_EA.set(p_ea_save);
         split_ret?;
     }

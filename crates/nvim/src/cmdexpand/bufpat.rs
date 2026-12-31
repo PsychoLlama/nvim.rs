@@ -18,11 +18,9 @@ use crate::options::OPT_WOP_FLAG_EXACTTEXT;
 use crate::pos::ltoreq;
 use crate::regexp::RegMatch;
 use crate::regexp::{RE_LAST, RE_MAGIC, RE_STRING, vim_regexec_nl};
+use crate::search::SearchFlags;
 use crate::search::state::{SEARCH_FIRST_LINE, SEARCH_LAST_LINE};
-use crate::search::{
-    BACKWARD, FORWARD, SEARCH_NFMSG, SEARCH_NOOF, SEARCH_OPT, SEARCH_PEEK, SEARCH_START,
-    pat_has_uppercase, searchit_buf,
-};
+use crate::search::{BACKWARD, FORWARD, pat_has_uppercase, searchit_buf};
 use crate::strings::strcase_copy;
 use crate::tag::TAG_MANY;
 use crate::types::{ColNr, Direction, LineNr};
@@ -191,11 +189,11 @@ pub(crate) fn expand_pattern_in_buf(pat: &CStr, dir: Direction) -> Option<Vec<XS
     };
     let mut prev_match_pos = Pos::default();
 
-    let search_flags = SEARCH_OPT
-        | SEARCH_NOOF
-        | SEARCH_PEEK
-        | SEARCH_NFMSG
-        | if has_range { SEARCH_START } else { 0 };
+    let search_flags = SearchFlags::OPT
+        | SearchFlags::NOOF
+        | SearchFlags::PEEK
+        | SearchFlags::NFMSG
+        | SearchFlags::START.when(has_range);
 
     // The matches found so far, in the order they were found.
     let mut found = Vec::<CString>::new();

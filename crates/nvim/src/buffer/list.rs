@@ -15,6 +15,7 @@
 use crate::autocmd::defs::AutoEvent;
 use crate::buffer_updates::reset_subscribers;
 use crate::cstr;
+use crate::window::SplitFlags;
 use core::ffi::{CStr, c_int};
 
 use super::*;
@@ -53,7 +54,7 @@ use crate::types::{
     Buffer, Callback, ColNr, Failed, Handle, LineNr, OptInt, Pos, Timestamp, VAR_SCOPE, WinInfo,
 };
 use crate::undo::curbuf_is_changed;
-use crate::window::{WSP_VERT, swbuf_goto_win_with_buf, win_split};
+use crate::window::{swbuf_goto_win_with_buf, win_split};
 pub(crate) use crate::winlayer::graph::alloc_unregistered_buffer;
 use crate::winlayer::graph::{FIRSTBUF, LASTBUF};
 use crate::winlayer::{Buf, Win, buffers_back, register_buffer, windows};
@@ -538,7 +539,7 @@ fn goto_existing_window(buffer: Buf) -> bool {
         tabpage_new();
     } else {
         let vertical = SWB_FLAGS.get() & OPT_SWB_FLAG_VSPLIT != 0;
-        let flags = if vertical { WSP_VERT } else { 0 };
+        let flags = SplitFlags::VERT.when(vertical);
         if win_split(0, flags).is_err() {
             return false;
         }

@@ -537,10 +537,10 @@ fn apply_mods(cmd: &KeyDict_cmd, excmd: &ExArg, cmdinfo: &mut CmdParseInfo) -> R
     }
 
     if mods.vertical.unwrap_or(false) {
-        cmdinfo.cmdmod.cmod_split |= WSP_VERT;
+        cmdinfo.cmdmod.cmod_split |= SplitFlags::VERT;
     }
     if mods.horizontal.unwrap_or(false) {
-        cmdinfo.cmdmod.cmod_split |= WSP_HOR;
+        cmdinfo.cmdmod.cmod_split |= SplitFlags::HOR;
     }
     if let Some(named) = mods.split.as_ref() {
         let split = named.as_cstr();
@@ -585,15 +585,15 @@ fn apply_mods(cmd: &KeyDict_cmd, excmd: &ExArg, cmdinfo: &mut CmdParseInfo) -> R
 
 /// `Some(Some(bit))` for a known split direction, `Some(None)` for the empty
 /// string, `None` for a name that is neither.
-fn split_direction(name: &CStr) -> Option<Option<c_int>> {
+fn split_direction(name: &CStr) -> Option<Option<SplitFlags>> {
     if name.is_empty() {
         return Some(None);
     }
     let bit = match name.to_bytes() {
-        b"aboveleft" | b"leftabove" => WSP_ABOVE,
-        b"belowright" | b"rightbelow" => WSP_BELOW,
-        b"topleft" => WSP_TOP,
-        b"botright" => WSP_BOT,
+        b"aboveleft" | b"leftabove" => SplitFlags::ABOVE,
+        b"belowright" | b"rightbelow" => SplitFlags::BELOW,
+        b"topleft" => SplitFlags::TOP,
+        b"botright" => SplitFlags::BOT,
         _ => return None,
     };
     Some(Some(bit))

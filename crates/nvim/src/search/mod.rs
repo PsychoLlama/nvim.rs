@@ -84,9 +84,39 @@ use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::{ui_busy_start, ui_busy_stop, ui_cursor_shape, ui_flush, ui_has, vim_beep};
 use crate::window::{win_enter, win_split};
 use i18n::gettext;
-/// `searchit`/`do_search` flags plus the search-stat sizing constants.
 pub const SEARCH_HL_PRIORITY: ::core::ffi::c_int = 0;
-pub const SEARCH_NFMSG: ::core::ffi::c_int = 8;
+crate::flag_set! {
+    /// How a search moves, what it remembers and what it says.
+    pub struct SearchFlags;
+
+    /// Go in reverse of the previous direction.
+    const REV = 0x01;
+    /// Echo the search command and handle options.
+    const ECHO = 0x02;
+    /// Give messages. This is two bits, one of them [`NFMSG`](Self::NFMSG):
+    /// `has` asks for any message, `has_all` for "not found" as well.
+    const MSG = 0x0c;
+    /// Give all messages except "not found".
+    const NFMSG = 0x08;
+    /// Interpret optional flags.
+    const OPT = 0x10;
+    /// Put the pattern in the search history.
+    const HIS = 0x20;
+    /// Put the cursor at the end of the match.
+    const END = 0x40;
+    /// Don't add the offset to the position.
+    const NOOF = 0x80;
+    /// Accept a match at the start position.
+    const START = 0x100;
+    /// Set the previous context mark.
+    const MARK = 0x200;
+    /// Keep the previous search pattern.
+    const KEEP = 0x400;
+    /// Peek for a typed character and cancel the search.
+    const PEEK = 0x800;
+    /// Start at the given column instead of zero.
+    const COL = 0x1000;
+}
 
 // The carve of the transpiled module; see each child's docs.
 mod error;
@@ -122,18 +152,6 @@ pub const ACTION_SPLIT: ::core::ffi::c_int = 3;
 pub const ACTION_SHOW: ::core::ffi::c_int = 1;
 pub(crate) const ACTION_GOTO: ::core::ffi::c_int = 2;
 pub(crate) const FIND_ANY: ::core::ffi::c_int = 1;
-pub const SEARCH_COL: ::core::ffi::c_int = 4096;
-pub const SEARCH_PEEK: ::core::ffi::c_int = 2048;
-pub const SEARCH_KEEP: ::core::ffi::c_int = 1024;
-pub const SEARCH_MARK: ::core::ffi::c_int = 512;
-pub const SEARCH_START: ::core::ffi::c_int = 256;
-pub const SEARCH_NOOF: ::core::ffi::c_int = 128;
-pub const SEARCH_END: ::core::ffi::c_int = 64;
-pub const SEARCH_HIS: ::core::ffi::c_int = 32;
-pub const SEARCH_OPT: ::core::ffi::c_int = 16;
-pub const SEARCH_MSG: ::core::ffi::c_int = 12;
-pub const SEARCH_ECHO: ::core::ffi::c_int = 2;
-pub const SEARCH_REV: ::core::ffi::c_int = 1;
 /// Skip over comments (the cursor must start outside a block comment).
 pub const SEARCH_STAT_DEF_TIMEOUT: ::core::ffi::c_int = 40;
 pub const SEARCH_STAT_BUF_LEN: ::core::ffi::c_int = 16;

@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 use crate::types::CmdIdx;
+use crate::window::SplitFlags;
 use core::ffi::c_int;
 
 use super::*;
@@ -30,9 +31,8 @@ use crate::types::{ExArg, Failed, LineNr, OptInt};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::undo::buf_is_changed;
 use crate::window::{
-    NotClosed, WSP_BELOW, WSP_ROOM, WSP_VERT, global_stl_height, goto_tab as goto_tab_page,
-    lastwin_nofloating, tabline_height, tabpage_index, win_close, win_enter, win_locked,
-    win_move_after, win_split, win_valid,
+    NotClosed, global_stl_height, goto_tab as goto_tab_page, lastwin_nofloating, tabline_height,
+    tabpage_index, win_close, win_enter, win_locked, win_move_after, win_split, win_valid,
 };
 use crate::winlayer::{Buf, TabPage, Win, buffers, first_tab, first_window, last_window, windows};
 
@@ -76,7 +76,7 @@ fn close_win(win: Win, free_buf: bool) -> Result<(), NotClosed> {
 }
 
 fn split_below_room() -> Result<(), Failed> {
-    win_split(0, WSP_ROOM | WSP_BELOW)
+    win_split(0, SplitFlags::ROOM | SplitFlags::BELOW)
 }
 
 fn is_locked(win: Win) -> bool {
@@ -229,7 +229,7 @@ fn close_superfluous_windows(had_tab: c_int, open_wins: &mut c_int) {
 
 /// Whether `win` is one of the superfluous windows the first stage closes.
 fn should_close(win: Win, had_tab: c_int) -> bool {
-    let too_small = if CMDMOD.with(|m| m.cmod_split) & WSP_VERT != 0 {
+    let too_small = if CMDMOD.with(|m| m.cmod_split).has(SplitFlags::VERT) {
         OptInt::from(win.w_height() + win.w_hsep_height() + win.w_status_height())
             < OptInt::from(ROWS.get())
                 - p_ch()

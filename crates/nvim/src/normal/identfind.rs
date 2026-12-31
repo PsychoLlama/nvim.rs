@@ -10,6 +10,7 @@ const CLASS_WHITE: c_int = 0;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{CLASS_PUNCT, CLASS_WORD};
 use crate::ops::{Op, OpType};
+use crate::search::SearchFlags;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 use ::bracket::{Direction, Limits, Target};
@@ -35,7 +36,7 @@ use crate::options::OPT_FDO_FLAG_SEARCH;
 use crate::os::libc::int64_t;
 use crate::pos::clearpos;
 use crate::regexp::RE_LAST;
-use crate::search::{BACKWARD, FORWARD, SEARCH_START, findmatchlimit, reset_search_dir, searchit};
+use crate::search::{BACKWARD, FORWARD, findmatchlimit, reset_search_dir, searchit};
 use crate::textobject::findpar;
 use crate::types::{ColNr, LineNr, Pos};
 use core::ffi::{CStr, c_int, c_uint};
@@ -247,7 +248,7 @@ pub(crate) fn find_ident_at_pos(
 pub(crate) fn nv_gd(op: Op, nchar: Key, thisblock: bool) {
     let word = ident_under_cursor(FIND_IDENT);
     let locally = nchar.is('d');
-    let found = !word.is_empty() && find_decl(&word, locally, thisblock, SEARCH_START as c_int);
+    let found = !word.is_empty() && find_decl(&word, locally, thisblock, SearchFlags::START);
     if !found {
         clear_op_beep(op);
         return;
@@ -297,7 +298,12 @@ pub(crate) fn is_ident(line: &[u8], offset: c_int) -> bool {
 }
 
 /// [`find_decl`] of a word held as text: `searchdecl()`'s entry point.
-pub(crate) fn find_decl_of(word: &CStr, locally: bool, thisblock: bool, flags: c_int) -> bool {
+pub(crate) fn find_decl_of(
+    word: &CStr,
+    locally: bool,
+    thisblock: bool,
+    flags: SearchFlags,
+) -> bool {
     find_decl(word.to_bytes(), locally, thisblock, flags)
 }
 
@@ -305,7 +311,12 @@ pub(crate) fn find_decl_of(word: &CStr, locally: bool, thisblock: bool, flags: c
 /// not inside a comment or a string, above the cursor. `locally` limits the
 /// search to the current `{}` block (`gd`); `thisblock` further refuses a
 /// match whose block closes before the cursor.
-pub(crate) fn find_decl(word: &[u8], locally: bool, thisblock: bool, flags_arg: c_int) -> bool {
+pub(crate) fn find_decl(
+    word: &[u8],
+    locally: bool,
+    thisblock: bool,
+    flags_arg: SearchFlags,
+) -> bool {
     let mut searchflags = flags_arg;
     // `\V` plus the word, between `\<` and `\>` when it starts with a word
     // character.
@@ -435,7 +446,7 @@ pub(crate) fn find_decl(word: &[u8], locally: bool, thisblock: bool, flags_arg: 
             clearpos(&mut found_pos);
         }
         // Having found one match, the next search must move.
-        searchflags &= !(SEARCH_START as c_int);
+        searchflags -= SearchFlags::START;
     }
 
     if !found {

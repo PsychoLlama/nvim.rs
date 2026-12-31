@@ -32,6 +32,7 @@ use crate::regexp::RE_MAGIC;
 use crate::smsg;
 use crate::strings::has_bytes;
 use crate::tag::LSIZE;
+use crate::window::SplitFlags;
 use crate::window::valid_win;
 use crate::winlayer::WinId;
 use crate::winlayer::{Buf, Win};
@@ -731,7 +732,7 @@ fn goto_match(
             prepare_tagpreview(true, P_PVP.first_byte() != 0);
         }
         if action == ACTION_SPLIT {
-            if win_split(0, 0).is_err() {
+            if win_split(0, SplitFlags::NONE).is_err() {
                 return After::Stop;
             }
             // RESET_BINDING: a new window does not inherit

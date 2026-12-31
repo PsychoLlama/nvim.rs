@@ -9,6 +9,7 @@
 
 use crate::eval::eval_expr_option_number;
 use crate::indent::SIN_CHANGED;
+use crate::insert::InsertCharFlags;
 use crate::mbyte::Codepoint;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win, windows};
@@ -30,7 +31,6 @@ use crate::indent_c::{cindent_on, get_c_indent};
 use crate::input::beep_flush;
 use crate::input::state::GOT_INT;
 use crate::insert::{BeginlineOpts, beginline, insertchar};
-use crate::insert::{INSCHAR_COM_LIST, INSCHAR_DO_COM, INSCHAR_FORMAT, INSCHAR_NO_FEX};
 use crate::mark::mark_col_adjust;
 use crate::memline::Lines;
 use crate::message::msgmore;
@@ -376,14 +376,10 @@ pub(crate) fn format_lines(line_count: LineNr, avoid_fex: bool) {
                 P_SMD.set(false);
                 insertchar(
                     Codepoint::NUL,
-                    INSCHAR_FORMAT
-                        + if do_comments { INSCHAR_DO_COM } else { 0 }
-                        + if do_comments && do_comments_list {
-                            INSCHAR_COM_LIST
-                        } else {
-                            0
-                        }
-                        + if avoid_fex { INSCHAR_NO_FEX } else { 0 },
+                    InsertCharFlags::FORMAT
+                        | InsertCharFlags::DO_COM.when(do_comments)
+                        | InsertCharFlags::COM_LIST.when(do_comments && do_comments_list)
+                        | InsertCharFlags::NO_FEX.when(avoid_fex),
                     second_indent,
                 );
                 STATE.set(old_state);

@@ -117,15 +117,16 @@ use crate::register::{
 use crate::registry::{IdSet, id_set};
 use crate::runtime::SID_NONE;
 use crate::runtime::state::CURRENT_SCTX;
+use crate::search::SearchFlags;
 use crate::search::state::SearchItArg;
 use crate::search::state::{
     NO_HLSEARCH, SEARCH_FIRST_LINE, SEARCH_HL_MATCH, SEARCH_LAST_LINE, SEARCH_MATCH_ENDCOL,
     SEARCH_MATCH_LINES,
 };
 use crate::search::{
-    BACKWARD, FORWARD, SEARCH_COL, SEARCH_KEEP, SEARCH_NOOF, SEARCH_OPT, SEARCH_PEEK, SEARCH_START,
-    do_search, pat_has_uppercase, restore_last_search_pattern, restore_search_patterns,
-    save_last_search_pattern, save_search_patterns, searchit, split_search_offset,
+    BACKWARD, FORWARD, do_search, pat_has_uppercase, restore_last_search_pattern,
+    restore_search_patterns, save_last_search_pattern, save_search_patterns, searchit,
+    split_search_offset,
 };
 use crate::state::mode::{NO_ABBR, STATE};
 use crate::state::{
@@ -150,10 +151,11 @@ use crate::ui::{
 use crate::undo::node::UndoTree;
 use crate::undo::{u_sync, u_undo_and_forget};
 use crate::usercmd::{cmdcomplete_type_to_str, parse_compl_arg};
+use crate::window::SplitFlags;
 use i18n::gettext;
 
 use crate::window::{
-    WSP_BOT, close_windows, global_stl_height, lastwin_nofloating, win_enter, win_size_restore,
+    close_windows, global_stl_height, lastwin_nofloating, win_enter, win_size_restore,
     win_size_save, win_split,
 };
 use crate::winlayer::graph::CMDWIN_BUF;

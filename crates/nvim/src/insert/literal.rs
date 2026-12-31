@@ -201,7 +201,7 @@ pub(crate) fn insert_special(c: Key, mut allow_modmask: bool, mut ctrlv: bool) {
         }
     };
     if stop_arrow().is_ok() {
-        let flags = if ctrlv { INSCHAR_CTRLV } else { 0 };
+        let flags = InsertCharFlags::CTRLV.when(ctrlv);
         insertchar(c, flags, -1);
     }
 }

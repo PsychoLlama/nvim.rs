@@ -8,7 +8,7 @@ use crate::eval::funcs::builtin::EvalFuncData;
 use crate::narrow::number_as_int;
 use crate::narrow::number_as_lnum;
 use crate::types::{ColNr, Failed, LineNr, TypVal, VarNumber};
-use crate::window::{WSP_ABOVE, WSP_BELOW, WSP_VERT};
+use crate::window::SplitFlags;
 
 /// `getwinpos([{timeout}])` — the GUI's window position, which a terminal
 /// never has.
@@ -81,15 +81,19 @@ pub fn f_win_screenpos(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData
 
 /// The `{options}` dictionary `win_splitmove()` takes: the split flags and the
 /// size to give the moved window.
-fn splitmove_options(opts: &TypVal) -> (c_int, c_int) {
+fn splitmove_options(opts: &TypVal) -> (SplitFlags, c_int) {
     let d = (*opts).dict_ref();
-    let mut flags = 0;
+    let mut flags = SplitFlags::NONE;
     if dict_get_number(d.as_deref(), b"vertical") != 0 {
-        flags |= WSP_VERT;
+        flags |= SplitFlags::VERT;
     }
     if let Some(di) = dict_find(d.as_deref(), b"rightbelow") {
         let below = tv_get_number(&di.di_tv);
-        flags |= if below != 0 { WSP_BELOW } else { WSP_ABOVE };
+        flags |= if below != 0 {
+            SplitFlags::BELOW
+        } else {
+            SplitFlags::ABOVE
+        };
     }
     (flags, number_as_int(dict_get_number(d.as_deref(), b"size")))
 }
@@ -118,7 +122,7 @@ pub fn f_win_splitmove(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData
         }
         splitmove_options(&args[2])
     } else {
-        (0, 0)
+        (SplitFlags::NONE, 0)
     };
     if is_ctx_win(wp) || text_or_buf_locked() || check_split_disallowed(wp).is_err() {
         return;

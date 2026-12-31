@@ -72,14 +72,14 @@ pub fn make_windows(count: c_int, vertical: bool) -> c_int {
             let width = cur.w_width();
             (
                 width - (width - todo) / (todo + 1) - 1,
-                WSP_VERT | WSP_ABOVE,
+                SplitFlags::VERT | SplitFlags::ABOVE,
             )
         } else {
             let height = cur.w_height();
             let status = STATUS_HEIGHT;
             (
                 height - (height - todo * status) / (todo + 1) - status,
-                WSP_ABOVE,
+                SplitFlags::ABOVE,
             )
         };
         if win_split(size, flags).is_err() {
@@ -259,7 +259,7 @@ pub(crate) enum NotMoved {
 
 /// Take `window` out of the layout and put it back in as a split given by `flags`,
 /// for `win_splitmove()` and CTRL-W H/J/K/L. Restores the old layout on failure.
-pub(crate) fn splitmove(window: Win, size: c_int, flags: c_int) -> Result<(), NotMoved> {
+pub(crate) fn splitmove(window: Win, size: c_int, flags: SplitFlags) -> Result<(), NotMoved> {
     let height = window.w_height();
     if only_window(window, None) {
         return Ok(());
@@ -304,7 +304,7 @@ pub(crate) fn splitmove(window: Win, size: c_int, flags: c_int) -> Result<(), No
 
     // Keep the window's height when it was moved horizontally. The identity
     // was taken before `win_split_ins` fired its autocommands.
-    if size == 0 && flags & WSP_VERT == 0 && win_valid(window.id()) && !window.w_floating() {
+    if size == 0 && !flags.has(SplitFlags::VERT) && win_valid(window.id()) && !window.w_floating() {
         win_setheight_win(height, window);
         if p_ea() {
             let cur = Win::current();

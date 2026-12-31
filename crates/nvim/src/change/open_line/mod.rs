@@ -25,7 +25,7 @@
 //! once the original line is back, and never of the text that stood in for it.
 //!
 //! **It is reentrant with `textformat.rs`**: `internal_format` calls it to
-//! break a line, and `OPENLINE_FORMAT` is how it knows. The `did_do_comment`
+//! break a line, and `OpenLineFlags::FORMAT` is how it knows. The `did_do_comment`
 //! out-parameter is set when a comment leader was deliberately put in front
 //! of the new line, which is what stops the second half of a broken line from
 //! starting a *new* comment.
@@ -203,7 +203,7 @@ struct Cut {
     skipped: i32,
     /// Where on the new line the text after the split starts.
     new_col: ColNr,
-    /// How far left [`OPENLINE_MARKFIX`] moves the marks after the split.
+    /// How far left [`OpenLineFlags::MARKFIX`] moves the marks after the split.
     less_cols: i32,
     /// A line was added, rather than the next one overwritten.
     did_append: bool,
@@ -216,7 +216,7 @@ struct Cut {
 /// old line. Nobody is told: that is [`Cut::report`].
 fn cut_old_line(
     mut saved_line: Vec<u8>,
-    flags: c_int,
+    flags: OpenLineFlags,
     trunc_line: bool,
     layout: &Layout,
     did_append: bool,
@@ -227,7 +227,7 @@ fn cut_old_line(
     // Remove trailing white space, unless the caller asked to keep it --
     // and only when the line being left was auto-indented, so that white
     // space the user typed on purpose survives.
-    if trunc_line && flags & OPENLINE_KEEPTRAIL == 0 {
+    if trunc_line && !flags.has(OpenLineFlags::KEEPTRAIL) {
         truncate_spaces(&mut saved_line);
     }
     let kept = ColNr::from_index(saved_line.len());
@@ -251,7 +251,7 @@ fn cut_old_line(
         new_col,
         less_cols: layout.less_cols,
         did_append,
-        fix_marks: flags & OPENLINE_MARKFIX != 0,
+        fix_marks: flags.has(OpenLineFlags::MARKFIX),
     }
 }
 
@@ -328,7 +328,7 @@ fn reindent_new_line(has_leader: bool, do_cindent: bool) {
 ///
 /// `dir` is `FORWARD` (`o`, `<CR>`) or `BACKWARD` (`O`). `flags` is the
 /// `OPENLINE_*` set. `second_line_indent` is the indent wanted after `CTRL-D`
-/// in Insert mode -- or, with `OPENLINE_COM_LIST`, the *column* a 'formatlistpat'
+/// in Insert mode -- or, with `OpenLineFlags::COM_LIST`, the *column* a 'formatlistpat'
 /// item's text should line up at. `did_do_comment` is set to true when a
 /// comment leader was deliberately put in front of the new line.
 ///
@@ -339,7 +339,7 @@ fn reindent_new_line(has_leader: bool, do_cindent: bool) {
 /// `Err` only when `ml_append` failed.
 pub fn open_line(
     dir: c_int,
-    flags: c_int,
+    flags: OpenLineFlags,
     second_line_indent: c_int,
     did_do_comment: Option<&mut bool>,
 ) -> Result<(), Failed> {
@@ -371,7 +371,7 @@ pub fn open_line(
 #[derive(Debug)]
 struct Opening {
     dir: c_int,
-    flags: c_int,
+    flags: OpenLineFlags,
     second_line_indent: c_int,
     do_si: bool,
     /// A copy of the current line, so that it can be cut in two.
@@ -415,7 +415,7 @@ struct Lead {
 
 /// Whether to reindent once the line is open: 'cindent' or 'indentexpr' and
 /// the `o`/`O` entry of 'cinkeys'.
-fn wants_cindent(dir: c_int, flags: c_int) -> bool {
+fn wants_cindent(dir: c_int, flags: OpenLineFlags) -> bool {
     let key = if dir == FORWARD {
         Key::OPEN_FORWARD
     } else {
@@ -426,12 +426,12 @@ fn wants_cindent(dir: c_int, flags: c_int) -> bool {
     !p_paste()
         && (Buf::current().b_p_cin() || Buf::current().read().b_p_inde.is_set())
         && in_cinkeys(key, When::After, linewhite(Win::current().cursor().lnum()))
-        && flags & OPENLINE_FORCE_INDENT == 0
+        && !flags.has(OpenLineFlags::FORCE_INDENT)
 }
 
 impl Opening {
     /// Copy the cursor line and decide where it is cut.
-    fn cut(dir: c_int, flags: c_int, second_line_indent: c_int) -> Opening {
+    fn cut(dir: c_int, flags: OpenLineFlags, second_line_indent: c_int) -> Opening {
         let do_si = may_do_si();
         let lnum = Win::current().cursor().lnum();
         let mut saved_line = Lines::current().line(lnum).to_vec();
@@ -510,7 +510,7 @@ impl Opening {
     /// The new line's indent from 'autoindent'/'smartindent' (or the forced
     /// one), and whether 'smartindent' then asked for no extra indent.
     fn guess_indent(&self) -> (c_int, bool) {
-        if self.flags & OPENLINE_FORCE_INDENT != 0 {
+        if self.flags.has(OpenLineFlags::FORCE_INDENT) {
             return (self.second_line_indent, false);
         }
         if !Buf::current().b_p_ai() && !self.do_si {
@@ -519,7 +519,7 @@ impl Opening {
         let head = self.head();
         let mut newindent = Buf::current().indent_width(head);
         let mut no_si = false;
-        if newindent == 0 && self.flags & OPENLINE_COM_LIST == 0 {
+        if newindent == 0 && !self.flags.has(OpenLineFlags::COM_LIST) {
             newindent = self.second_line_indent; // CTRL-D in Insert mode
         }
         // Text moving to the next line that starts with `{` gets no extra
@@ -547,7 +547,7 @@ impl Opening {
             flags: None,
             comment_start: 0,
         };
-        if self.flags & OPENLINE_DO_COM == 0 {
+        if !self.flags.has(OpenLineFlags::DO_COM) {
             return lead;
         }
         let head = self.head();
@@ -556,7 +556,7 @@ impl Opening {
             && Buf::current().b_p_cin()
             && do_cindent
             && self.dir == FORWARD
-            && (!has_format_option(FoFlag::NO_OPEN_COMS) || self.flags & OPENLINE_FORMAT != 0)
+            && (!has_format_option(FoFlag::NO_OPEN_COMS) || self.flags.has(OpenLineFlags::FORMAT))
         {
             // A line comment after code: `code(); // why`.
             if let Some(from) = check_linecomment(head) {
@@ -613,7 +613,7 @@ impl Opening {
 
     /// Where the text moving to the new line starts.
     ///
-    /// With 'autoindent' or `OPENLINE_DELSPACES` the blanks after the cut
+    /// With 'autoindent' or `OpenLineFlags::DELSPACES` the blanks after the cut
     /// are skipped. In Replace mode they go on the replace stack, preceded
     /// by a NUL, so BS can put them back. Only reached with `dir ==
     /// FORWARD`, in Insert or Replace state.
@@ -625,7 +625,7 @@ impl Opening {
         if replace_normal(STATE.get()) {
             replace_push_nul(); // end of the extra blanks
         }
-        if Buf::current().b_p_ai() || self.flags & OPENLINE_DELSPACES != 0 {
+        if Buf::current().b_p_ai() || self.flags.has(OpenLineFlags::DELSPACES) {
             while matches!(byte_at(saved_line, from), b' ' | b'\t')
                 && !utf_iscomposing_first(char_at(&saved_line[from + 1..]))
             {
@@ -649,7 +649,7 @@ impl Opening {
             END_COMMENT_PENDING.set(None); // there was no leader after all
             return XString::from_bytes(tail); // an empty line when nothing moves
         };
-        if self.flags & OPENLINE_COM_LIST != 0 && self.second_line_indent > 0 {
+        if self.flags.has(OpenLineFlags::COM_LIST) && self.second_line_indent > 0 {
             // 'formatlistpat': pad after the comment leader so that the text
             // lines up with the first line's. The white space *before* the
             // leader is `set_indent`'s job later.

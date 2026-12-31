@@ -16,9 +16,9 @@ use crate::eval::vars::set_internal_string_var;
 use crate::ex_cmds::{EcmdFlags, edit_buffer_number};
 use crate::option::defs::OptionSetFlags;
 use crate::types::Handle;
+use crate::window::SplitFlags;
 use crate::window::{
-    WSP_BELOW, WSP_BOT, WSP_NEWLOC, WSP_QUICKFIX, WSP_VERT, tabline_height, valid_win, win_close,
-    win_goto, win_setheight_win, win_setwidth_win, win_split,
+    tabline_height, valid_win, win_close, win_goto, win_setheight_win, win_setwidth_win, win_split,
 };
 use crate::winlayer::TabPage;
 use crate::winlayer::graph::switch_to;
@@ -184,17 +184,17 @@ fn open_new_cwindow(qi: Qi, height: c_int) -> bool {
 /// `:belowright` or `:aboveleft` was used. A quickfix window — but not a
 /// location list one — also snapshots the layout, so closing it can restore
 /// what it covered.
-fn split_flags(qi: Qi) -> c_int {
-    let mut flags = if CMDMOD.with(|m| m.cmod_split) != 0 {
-        0
+fn split_flags(qi: Qi) -> SplitFlags {
+    let mut flags = if !CMDMOD.with(|m| m.cmod_split).is_empty() {
+        SplitFlags::NONE
     } else if qi.is_quickfix() {
-        WSP_BOT
+        SplitFlags::BOT
     } else {
-        WSP_BELOW
+        SplitFlags::BELOW
     };
-    flags |= WSP_NEWLOC;
+    flags |= SplitFlags::NEWLOC;
     if qi.is_quickfix() {
-        flags |= WSP_QUICKFIX;
+        flags |= SplitFlags::QUICKFIX;
     }
     flags
 }
@@ -242,7 +242,7 @@ pub fn ex_copen(excmd: &mut ExArg) {
     reset_visual_and_resel(); // stop Visual mode
 
     // Find an existing quickfix window, or open a new one.
-    let vertical = CMDMOD.with(|m| m.cmod_split) & WSP_VERT != 0;
+    let vertical = CMDMOD.with(|m| m.cmod_split).has(SplitFlags::VERT);
     let found =
         CMDMOD.with(|m| m.cmod_tab) == 0 && goto_cwindow(qi, addr_count != 0, height, vertical);
     if !found && !open_new_cwindow(qi, height) {

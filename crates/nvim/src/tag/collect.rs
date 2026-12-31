@@ -27,7 +27,7 @@ impl FindTags {
         if self.help_only {
             let found = self.help_match(entry.name, how, bucket);
             self.record(bucket, found);
-        } else if self.flags & TAG_NAMES != 0 {
+        } else if self.flags.has(TagFlags::NAMES) {
             self.record(bucket, Found::new(entry.name.to_vec(), bucket));
             // If wanted, the long form too.
             if STATE.get() & MODE_INSERT != 0

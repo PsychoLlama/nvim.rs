@@ -28,11 +28,8 @@ use crate::plines::getvcol;
 use crate::pos::MAXCOL;
 use crate::regexp::RE_LAST;
 use crate::regexp::low_byte;
-use crate::search::{
-    SEARCH_ECHO, SEARCH_END, SEARCH_HIS, SEARCH_KEEP, SEARCH_MARK, SEARCH_MSG, SEARCH_NOOF,
-    SEARCH_OPT, SEARCH_PEEK, SEARCH_REV, SEARCH_START, SEARCH_STAT_BUF_LEN,
-    SEARCH_STAT_DEF_TIMEOUT, SearchError,
-};
+use crate::search::SearchFlags;
+use crate::search::{SEARCH_STAT_BUF_LEN, SEARCH_STAT_DEF_TIMEOUT, SearchError};
 use crate::types::CmdModFlags;
 use crate::winlayer::Buf;
 use crate::winlayer::Win;
@@ -121,7 +118,7 @@ fn as_char(byte: u8) -> c_int {
 /// Answers the offset of the first byte after it. For `get_address` (echo
 /// off) the character offsets are not looked for, because they are
 /// meaningless there and the `s` could be a `:substitute`.
-fn parse_offset(text: &[u8], at: usize, options: c_int) -> usize {
+fn parse_offset(text: &[u8], at: usize, options: SearchFlags) -> usize {
     let mut off = search_offset();
     let at = parse_offset_into(text, at, options, &mut off);
     set_search_offset(off);
@@ -130,7 +127,12 @@ fn parse_offset(text: &[u8], at: usize, options: c_int) -> usize {
 
 /// [`parse_offset`] into `off`'s `line`/`end`/`off`, its direction left
 /// alone.
-fn parse_offset_into(text: &[u8], mut at: usize, options: c_int, off: &mut SearchOffset) -> usize {
+fn parse_offset_into(
+    text: &[u8],
+    mut at: usize,
+    options: SearchFlags,
+    off: &mut SearchOffset,
+) -> usize {
     off.line = false;
     off.end = false;
     off.off = 0;
@@ -138,7 +140,7 @@ fn parse_offset_into(text: &[u8], mut at: usize, options: c_int, off: &mut Searc
     let byte = |i: usize| cstr::byte_at(text, i);
     if matches!(byte(at), b'+' | b'-') || byte(at).is_ascii_digit() {
         off.line = true;
-    } else if options & SEARCH_OPT != 0 && matches!(byte(at), b'e' | b's' | b'b') {
+    } else if options.has(SearchFlags::OPT) && matches!(byte(at), b'e' | b's' | b'b') {
         off.end = byte(at) == b'e';
         at += 1;
     }
@@ -162,7 +164,7 @@ fn parse_offset_into(text: &[u8], mut at: usize, options: c_int, off: &mut Searc
 
 /// Split `text` -- a search pattern, perhaps its closing `delim` and an
 /// offset after it, as typed on the command line -- into the pattern to
-/// search for and its offset (`SEARCH_OPT` rules): upstream's
+/// search for and its offset (`SearchFlags::OPT` rules): upstream's
 /// `parse_search_pattern_offset` for `'incsearch'`. An escaped delimiter
 /// in a `?` pattern is searched for unescaped; a pattern without its
 /// closing delimiter is all of `text`.
@@ -191,7 +193,7 @@ pub(crate) fn split_search_offset(text: &[u8], delim: c_int) -> (Vec<u8>, Search
         pattern.truncate(p);
         p += 1;
     }
-    parse_offset_into(&text, p, SEARCH_OPT, &mut offset);
+    parse_offset_into(&text, p, SearchFlags::OPT, &mut offset);
     (pattern, offset)
 }
 
@@ -282,8 +284,8 @@ fn reverse_echo(echo: &[u8]) -> Vec<u8> {
 
 /// Echo the search command on the command line and answer the buffer it
 /// was drawn from, which the search statistics are later written into.
-fn echo_search_cmd(dirc: c_int, searchstr: &[u8], options: c_int) -> Option<(Echo, bool)> {
-    if !(options & SEARCH_ECHO != 0
+fn echo_search_cmd(dirc: c_int, searchstr: &[u8], options: SearchFlags) -> Option<(Echo, bool)> {
+    if !(options.has(SearchFlags::ECHO)
         && messaging()
         && MSG_SILENT.get() == 0
         && (!CMD_SILENT.get() || !shortmess(ShmFlag::SEARCHCOUNT)))
@@ -431,11 +433,21 @@ fn add_offset(pos: &mut Pos, off: SearchOffset) -> Hit {
 }
 
 /// Search forward for `pattern` from the cursor, as `/pattern/` would but
-/// keeping the last search pattern and its direction (`SEARCH_KEEP`).
+/// keeping the last search pattern and its direction (`SearchFlags::KEEP`).
 /// Answers whether it was found; the cursor is on the match when it was.
 pub(crate) fn search_forward_keep(pattern: &[u8]) -> bool {
     let slash = c_int::from(b'/');
-    do_search(None, slash, slash, pattern, 1, SEARCH_KEEP, p_magic(), None).is_some()
+    do_search(
+        None,
+        slash,
+        slash,
+        pattern,
+        1,
+        SearchFlags::KEEP,
+        p_magic(),
+        None,
+    )
+    .is_some()
 }
 
 /// [`do_search`] once for the pattern that starts `text` and ends at its
@@ -444,7 +456,7 @@ pub(crate) fn do_search_in(
     text: &[u8],
     dirc: c_int,
     search_delim: c_int,
-    options: c_int,
+    options: SearchFlags,
     magic: bool,
 ) -> Option<Hit> {
     let pat = cstr::until_nul(text);
@@ -470,7 +482,7 @@ pub(crate) fn do_search(
     search_delim: c_int,
     pat: &[u8],
     count: c_int,
-    options: c_int,
+    options: SearchFlags,
     magic: bool,
     sia: Option<&mut SearchItArg>,
 ) -> Option<Hit> {
@@ -482,28 +494,28 @@ pub(crate) fn do_search(
         off.off = 0;
         set_search_offset(off);
     }
-    // Saved for when SEARCH_KEEP is used.
+    // Saved for when SearchFlags::KEEP is used.
     let old_off = search_offset();
 
     let mut command = Command::new(pat, dirc, off.dir, search_delim, options, magic);
     let mut pos = start_position(command.dirc);
 
     // Turn 'hlsearch' highlighting back on.
-    if NO_HLSEARCH.get() && options & SEARCH_KEEP == 0 {
+    if NO_HLSEARCH.get() && !options.has(SearchFlags::KEEP) {
         redraw_all_later(UPD_SOME_VALID);
         set_no_hlsearch(false);
     }
 
     let found = search_legs(&mut command, &mut pos, op, count, options, sia);
     if found.is_ok() {
-        if options & SEARCH_MARK != 0 {
+        if options.has(SearchFlags::MARK) {
             setpcmark();
         }
         Win::current().set_w_cursor(pos);
         Win::current().set_w_set_curswant(true);
     }
 
-    if options & SEARCH_KEEP != 0 || cmdmod_has(CmdModFlags::KEEPPATTERNS) {
+    if options.has(SearchFlags::KEEP) || cmdmod_has(CmdModFlags::KEEPPATTERNS) {
         set_search_offset(old_off);
     }
     found.ok()
@@ -552,13 +564,13 @@ impl Command {
     /// The command over `pat`, searching in the direction `dirc` (`/` or
     /// `?`), which is remembered as the search direction and
     /// `v:searchforward`; or `previous`, the remembered one, when `dirc` is
-    /// 0. `SEARCH_REV` turns it round.
+    /// 0. `SearchFlags::REV` turns it round.
     fn new(
         pat: &[u8],
         dirc: c_int,
         previous: c_char,
         delim: c_int,
-        options: c_int,
+        options: SearchFlags,
         magic: bool,
     ) -> Self {
         let mut dirc = dirc;
@@ -570,7 +582,7 @@ impl Command {
             set_search_offset(off);
             set_vv_searchforward();
         }
-        if options & SEARCH_REV != 0 {
+        if options.has(SearchFlags::REV) {
             dirc = if dirc == '/' as c_int {
                 '?' as c_int
             } else {
@@ -599,7 +611,7 @@ impl Command {
     /// Takes this leg's pattern, delimiter and offset off the front of the
     /// command, counting them into `SEARCH_CMDLEN` for `get_address`, and
     /// answers the pattern to search for.
-    fn take_pattern(&mut self, source: &Source, options: c_int) -> Vec<u8> {
+    fn take_pattern(&mut self, source: &Source, options: SearchFlags) -> Vec<u8> {
         // The pattern searched for, as a span of `text` or as the
         // substitute pattern.
         let mut span = (self.at, self.patlen);
@@ -693,7 +705,7 @@ fn search_legs(
     pos: &mut Pos,
     mut op: Option<&mut OpArg>,
     count: c_int,
-    options: c_int,
+    options: SearchFlags,
     mut sia: Option<&mut SearchItArg>,
 ) -> Result<Hit, CommandError> {
     loop {
@@ -710,7 +722,7 @@ fn search_legs(
         // command, except that the remembered direction is the first
         // search's and that an error leaves the cursor where it was. Not
         // done when called by get_address(), which handles ';' itself.
-        if options & SEARCH_OPT == 0 || !command.chained() {
+        if !options.has(SearchFlags::OPT) || !command.chained() {
             return Ok(hit);
         }
         command.start_next_leg()?;
@@ -726,7 +738,7 @@ fn search_leg(
     pos: &mut Pos,
     op: Option<&mut OpArg>,
     count: c_int,
-    options: c_int,
+    options: SearchFlags,
     mut sia: Option<&mut SearchItArg>,
 ) -> Result<Hit, CommandError> {
     let Some(source) = pattern_to_search(cstr::byte_at(&command.text, command.at), command.delim)
@@ -746,15 +758,20 @@ fn search_leg(
 
     // A ';'-chained leg always applies its offset, whatever the caller
     // asked for.
-    let noof = if command.chained() { 0 } else { SEARCH_NOOF };
+    let noof = SearchFlags::NOOF.when(!command.chained());
     let (w, b) = (Some(Win::current()), Buf::current());
     let dir = if dirc == '/' as c_int {
         FORWARD
     } else {
         BACKWARD
     };
-    let kept = SEARCH_KEEP + SEARCH_PEEK + SEARCH_HIS + SEARCH_MSG + SEARCH_START + noof;
-    let opts = c_int::from(off.end) * SEARCH_END + (options & kept);
+    let kept = SearchFlags::KEEP
+        | SearchFlags::PEEK
+        | SearchFlags::HIS
+        | SearchFlags::MSG
+        | SearchFlags::START
+        | noof;
+    let opts = SearchFlags::END.when(off.end) | options.masked(kept);
     let c = searchit(
         w,
         b,
@@ -786,7 +803,7 @@ fn search_leg(
 
     let mut hit = Hit::Match;
     let mut has_offset = false;
-    if options & SEARCH_NOOF == 0 || command.chained() {
+    if !options.has(SearchFlags::NOOF) || command.chained() {
         let org_pos = *pos;
         hit = add_offset(pos, search_offset());
         has_offset = !equalpos(*pos, org_pos);

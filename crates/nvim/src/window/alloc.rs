@@ -22,6 +22,7 @@ use crate::r#move::WinValid;
 use crate::statusline::defs::WinClickDefs;
 use crate::types::ColNr;
 use crate::types::{FcsChars, LcsChars, Pos, PosSave, Taggy, WinKind, Window};
+use crate::window::SplitFlags;
 use crate::winfloat::WIN_STYLE_MINIMAL;
 use core::ffi::{c_char, c_int};
 
@@ -353,7 +354,7 @@ pub(crate) fn win_alloc_firstwin(oldwin: Option<Win>) -> Result<(), Failed> {
         }
         Some(oldwin) => {
             // Make the new window a copy of the old one.
-            win_init(win, oldwin, 0);
+            win_init(win, oldwin, SplitFlags::NONE);
             win.set_wo_scb(false);
             win.set_wo_crb(false);
         }

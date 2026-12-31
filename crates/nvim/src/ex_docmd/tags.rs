@@ -13,6 +13,7 @@ use crate::search::{
     ACTION_GOTO, ACTION_SHOW, ACTION_SHOW_ALL, ACTION_SPLIT, FIND_ANY, FIND_DEFINE,
     find_pattern_in_path,
 };
+use crate::window::SplitFlags;
 use core::ffi::c_int;
 
 use crate::ascii::ascii_isdigit;
@@ -118,7 +119,7 @@ pub(crate) fn ex_stag(excmd: &mut ExArg) {
         excmd,
         &CMDNAMES[excmd.cmdidx.index()].cmd_name.to_bytes()[1..],
     );
-    POSTPONED_SPLIT_FLAGS.set(0);
+    POSTPONED_SPLIT_FLAGS.set(SplitFlags::NONE);
     POSTPONED_SPLIT_TAB.set(0);
 }
 

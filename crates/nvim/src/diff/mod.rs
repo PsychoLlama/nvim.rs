@@ -50,6 +50,7 @@ use crate::fileio::{buf_check_timestamp, shorten_fnames, temp_name, vim_gettempd
 use crate::fold::{
     fold_update, fold_update_all, foldmethod_is_diff, foldmethod_is_manual, new_fold_level,
 };
+use crate::window::SplitFlags;
 use i18n::gettext;
 
 use crate::autocmd::defs::AutoEvent;
@@ -84,9 +85,7 @@ use crate::types::{
 };
 use crate::ui::vim_beep;
 use crate::undo::{u_save, u_sync};
-use crate::window::{
-    WSP_VERT, frames_locked, save_fraction, scroll_to_fraction, win_split, win_valid,
-};
+use crate::window::{frames_locked, save_fraction, scroll_to_fraction, win_split, win_valid};
 
 // The carve of the transpiled module; see each child's docs.
 mod block;
@@ -157,29 +156,39 @@ const _: () = assert!(
 );
 static DIFF_BUSY: GlobalCell<bool> = GlobalCell::new(false);
 static DIFF_NEED_UPDATE: GlobalCell<bool> = GlobalCell::new(false);
-pub const DIFF_FILLER: ::core::ffi::c_int = 0x1 as ::core::ffi::c_int;
-pub const DIFF_IBLANK: ::core::ffi::c_int = 0x2 as ::core::ffi::c_int;
-pub const DIFF_ICASE: ::core::ffi::c_int = 0x4 as ::core::ffi::c_int;
-pub const DIFF_IWHITE: ::core::ffi::c_int = 0x8 as ::core::ffi::c_int;
-pub const DIFF_IWHITEALL: ::core::ffi::c_int = 0x10 as ::core::ffi::c_int;
-pub const DIFF_IWHITEEOL: ::core::ffi::c_int = 0x20 as ::core::ffi::c_int;
-pub const DIFF_HORIZONTAL: ::core::ffi::c_int = 0x40 as ::core::ffi::c_int;
-pub const DIFF_VERTICAL: ::core::ffi::c_int = 0x80 as ::core::ffi::c_int;
-pub const DIFF_HIDDEN_OFF: ::core::ffi::c_int = 0x100 as ::core::ffi::c_int;
-pub const DIFF_INTERNAL: ::core::ffi::c_int = 0x200 as ::core::ffi::c_int;
-pub const DIFF_CLOSE_OFF: ::core::ffi::c_int = 0x400 as ::core::ffi::c_int;
-pub const DIFF_FOLLOWWRAP: ::core::ffi::c_int = 0x800 as ::core::ffi::c_int;
-pub const DIFF_LINEMATCH: ::core::ffi::c_int = 0x1000 as ::core::ffi::c_int;
-pub const DIFF_INLINE_NONE: ::core::ffi::c_int = 0x2000 as ::core::ffi::c_int;
-pub const DIFF_INLINE_SIMPLE: ::core::ffi::c_int = 0x4000 as ::core::ffi::c_int;
-pub const DIFF_INLINE_CHAR: ::core::ffi::c_int = 0x8000 as ::core::ffi::c_int;
-pub const DIFF_INLINE_WORD: ::core::ffi::c_int = 0x10000 as ::core::ffi::c_int;
-pub const DIFF_ANCHOR: ::core::ffi::c_int = 0x20000 as ::core::ffi::c_int;
-pub const ALL_INLINE: ::core::ffi::c_int =
-    DIFF_INLINE_NONE | DIFF_INLINE_SIMPLE | DIFF_INLINE_CHAR | DIFF_INLINE_WORD;
-pub const ALL_INLINE_DIFF: ::core::ffi::c_int = DIFF_INLINE_CHAR | DIFF_INLINE_WORD;
-static DIFF_FLAGS: GlobalCell<::core::ffi::c_int> = GlobalCell::new(
-    DIFF_INTERNAL | DIFF_FILLER | DIFF_CLOSE_OFF | DIFF_LINEMATCH | DIFF_INLINE_CHAR,
+crate::flag_set! {
+    /// The `'diffopt'` items that are on or off.
+    pub struct DiffFlags;
+
+    const FILLER = 0x1;
+    const IBLANK = 0x2;
+    const ICASE = 0x4;
+    const IWHITE = 0x8;
+    const IWHITEALL = 0x10;
+    const IWHITEEOL = 0x20;
+    const HORIZONTAL = 0x40;
+    const VERTICAL = 0x80;
+    const HIDDEN_OFF = 0x100;
+    const INTERNAL = 0x200;
+    const CLOSE_OFF = 0x400;
+    const FOLLOWWRAP = 0x800;
+    const LINEMATCH = 0x1000;
+    const INLINE_NONE = 0x2000;
+    const INLINE_SIMPLE = 0x4000;
+    const INLINE_CHAR = 0x8000;
+    const INLINE_WORD = 0x10000;
+    const ANCHOR = 0x20000;
+}
+pub const ALL_INLINE: DiffFlags = DiffFlags::INLINE_NONE
+    .or(DiffFlags::INLINE_SIMPLE)
+    .or(ALL_INLINE_DIFF);
+pub const ALL_INLINE_DIFF: DiffFlags = DiffFlags::INLINE_CHAR.or(DiffFlags::INLINE_WORD);
+static DIFF_FLAGS: GlobalCell<DiffFlags> = GlobalCell::new(
+    DiffFlags::INTERNAL
+        .or(DiffFlags::FILLER)
+        .or(DiffFlags::CLOSE_OFF)
+        .or(DiffFlags::LINEMATCH)
+        .or(DiffFlags::INLINE_CHAR),
 );
 /// How the built-in engine is run: `'diffopt'`'s `algorithm:` and
 /// `indent-heuristic`.

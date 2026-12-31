@@ -16,7 +16,8 @@ use crate::memory::XString;
 use crate::narrow::number_as_int;
 use crate::optionstr::OptString;
 use crate::regexp::{RE_LAST, RE_SEARCH};
-use crate::search::{SEARCH_KEEP, SEARCH_STAT_DEF_TIMEOUT};
+use crate::search::SEARCH_STAT_DEF_TIMEOUT;
+use crate::search::SearchFlags;
 use crate::semsg;
 use crate::types::VAR_LIST;
 use crate::winlayer::{Buf, BufId, Win};
@@ -257,11 +258,11 @@ fn update_search_stat(
                 b"",
                 RE_SEARCH,
                 RE_LAST,
-                SEARCH_KEEP,
+                SearchFlags::KEEP,
                 p_magic(),
                 &mut regmatch,
             )
-            .map_err(|err| SearchError::Pattern(err).report(SEARCH_KEEP))
+            .map_err(|err| SearchError::Pattern(err).report(SearchFlags::KEEP))
             .is_ok();
         while compiled
             && !GOT_INT.get()
@@ -272,7 +273,7 @@ fn update_search_stat(
                 &mut c.at,
                 Some(&mut endpos),
                 FORWARD,
-                SEARCH_KEEP,
+                SearchFlags::KEEP,
                 None,
             )
             .is_ok()

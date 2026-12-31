@@ -56,13 +56,13 @@ const fn needs_processing(c: Key) -> bool {
 /// doc.
 ///
 /// `c` is the character, or NUL to ask for formatting only.  `flags` is
-/// `INSCHAR_FORMAT` (force formatting), `INSCHAR_CTRLV` (typed just after
-/// CTRL-V) and `INSCHAR_NO_FEX` (do not use 'formatexpr'); the whole value is
+/// `InsertCharFlags::FORMAT` (force formatting), `InsertCharFlags::CTRLV` (typed just after
+/// CTRL-V) and `InsertCharFlags::NO_FEX` (do not use 'formatexpr'); the whole value is
 /// passed straight through to `internal_format`, which also reads
-/// `INSCHAR_DO_COM` and `INSCHAR_COM_LIST`.  `second_indent` is the indent
+/// `InsertCharFlags::DO_COM` and `InsertCharFlags::COM_LIST`.  `second_indent` is the indent
 /// for a second line, if not negative.
-pub(crate) fn insertchar(c: Codepoint, flags: c_int, second_indent: c_int) {
-    let textwidth = comp_textwidth(flags & INSCHAR_FORMAT != 0);
+pub(crate) fn insertchar(c: Codepoint, flags: InsertCharFlags, second_indent: c_int) {
+    let textwidth = comp_textwidth(flags.has(InsertCharFlags::FORMAT));
     wrap_before_insert(c, flags, second_indent, textwidth);
 
     if c.is_nul() {
@@ -131,7 +131,7 @@ pub(crate) fn insertchar(c: Codepoint, flags: c_int, second_indent: c_int) {
 
         // After CTRL-V the first character is recorded literally, and
         // the rest as themselves.
-        let redo_from = if flags & INSCHAR_CTRLV != 0 {
+        let redo_from = if flags.has(InsertCharFlags::CTRLV) {
             redo_literal(Key::byte(typed[0]));
             1
         } else {
@@ -149,7 +149,7 @@ pub(crate) fn insertchar(c: Codepoint, flags: c_int, second_indent: c_int) {
             redo_append_char(Key::from_code(c));
         } else {
             ins_char(c);
-            if flags & INSCHAR_CTRLV != 0 {
+            if flags.has(InsertCharFlags::CTRLV) {
                 redo_literal(Key::from_code(c));
             } else {
                 redo_append_char(Key::from_code(c));
@@ -161,22 +161,27 @@ pub(crate) fn insertchar(c: Codepoint, flags: c_int, second_indent: c_int) {
 /// Break the line in two or more pieces before `c` is inserted, if
 /// 'textwidth' and 'formatoptions' say so.
 ///
-/// Always when the caller asked for formatting only (`INSCHAR_FORMAT`), and
+/// Always when the caller asked for formatting only (`InsertCharFlags::FORMAT`), and
 /// always when 'formatoptions' has `a` and the line ends in white space.
 /// Otherwise: not when inserting a blank; not when an existing character is
 /// being replaced, unless in `MODE_VREPLACE`; and, on the line the insert
 /// started on, only when 'formatoptions' lacks `l` or the line was not
 /// already too long, and lacks `b` or a blank was inserted at or before
 /// 'textwidth'.
-fn wrap_before_insert(c: Codepoint, flags: c_int, second_indent: c_int, textwidth: c_int) {
-    let force_format = flags & INSCHAR_FORMAT;
+fn wrap_before_insert(
+    c: Codepoint,
+    flags: InsertCharFlags,
+    second_indent: c_int,
+    textwidth: c_int,
+) {
+    let force_format = flags.has(InsertCharFlags::FORMAT);
     let fo_ins_blank = has_format_option(FoFlag::INS_BLANK);
     let fo_ins_long = has_format_option(FoFlag::INS_LONG);
 
     if textwidth <= 0 {
         return;
     }
-    let wanted = force_format != 0
+    let wanted = force_format
         || (!ascii_iswhite(c)
             && !(STATE.get() & REPLACE_FLAG != 0
                 && STATE.get() & VREPLACE_FLAG == 0
@@ -194,8 +199,8 @@ fn wrap_before_insert(c: Codepoint, flags: c_int, second_indent: c_int, textwidt
     let virtcol = get_nolist_virtcol() + char2cells(if c.is_nul() { gchar_cursor() } else { c });
 
     if Buf::current().read().b_p_fex.is_set()
-        && flags & INSCHAR_NO_FEX == 0
-        && (force_format != 0 || virtcol > ColNr::new(textwidth))
+        && !flags.has(InsertCharFlags::NO_FEX)
+        && (force_format || virtcol > ColNr::new(textwidth))
     {
         do_internal = fex_format(Win::current().cursor().lnum(), 1, c.get()) != 0;
         // Saving for undo may be needed again, e.g. when the expression

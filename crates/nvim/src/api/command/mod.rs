@@ -13,6 +13,7 @@ use crate::ex_docmd::{
 };
 use crate::ex_eval::aborting;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
+use crate::window::SplitFlags;
 use luajit::ffi::LUA_NOREF;
 
 use crate::api::keysets::{
@@ -34,7 +35,6 @@ use crate::usercmd::{
     Definition, Table, commands_array, parse_addr_type_arg, parse_compl_arg, uc_add_command,
     uc_del_named, uc_nargs_upper_bound, uc_split_args_iter, uc_validate_name,
 };
-use crate::window::{WSP_ABOVE, WSP_BELOW, WSP_BOT, WSP_HOR, WSP_TOP, WSP_VERT};
 
 // The carve of the transpiled module; see each child's docs.
 mod cmd;

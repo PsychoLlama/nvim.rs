@@ -30,7 +30,8 @@ use crate::option::vars::p_magic;
 use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::regexp::RegMMatch;
 use crate::regexp::{RE_BOTH, RE_LAST, RE_SEARCH, RE_SUBST, char_delim, skip_regexp_in_place};
-use crate::search::{SEARCH_HIS, search_regcomp_owned};
+use crate::search::SearchFlags;
+use crate::search::search_regcomp_owned;
 use crate::smsg;
 use crate::types::Failed;
 use crate::types::{ColNr, ExArg, LineNr};
@@ -223,7 +224,7 @@ pub fn ex_global(excmd: &mut ExArg) {
         &parsed.pat,
         RE_BOTH as c_int,
         parsed.which_pat,
-        SEARCH_HIS as c_int,
+        SearchFlags::HIS,
         p_magic(),
         true,
     );

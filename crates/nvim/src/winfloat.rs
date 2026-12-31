@@ -27,6 +27,7 @@ use crate::state::MODE_CMDLINE;
 use crate::state::mode::STATE;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use crate::types::{ColNr, Handle};
+use crate::window::SplitFlags;
 use crate::window::{Z_INDEX_FLOAT_DEFAULT, Z_INDEX_MESSAGES};
 use crate::winlayer::graph::CMDLINE_WIN;
 use crate::winlayer::prev_window;
@@ -174,7 +175,7 @@ fn alloc_window(after: Win) -> Win {
     win_alloc(Some(after), false)
 }
 fn init_window(win: Win) {
-    win_init(win, Win::current(), 0);
+    win_init(win, Win::current(), SplitFlags::NONE);
 }
 
 /// Take `win` out of `tabpage`'s frame tree, handing its space to a neighbour. The

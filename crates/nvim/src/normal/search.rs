@@ -15,6 +15,7 @@ use crate::mark::{
 };
 use crate::normal::defs::{CmdArg, MotionType};
 use crate::option::vars::p_magic;
+use crate::search::SearchFlags;
 use crate::types::{Failed, Key};
 use crate::winlayer::{Buf, Win};
 
@@ -37,7 +38,7 @@ use crate::option::vars::{FDO_FLAGS, JOP_FLAGS, p_hls};
 use crate::options::{OPT_FDO_FLAG_MARK, OPT_FDO_FLAG_SEARCH, OPT_JOP_FLAG_VIEW};
 use crate::pos::equalpos;
 use crate::search::state::{NO_HLSEARCH, SearchItArg};
-use crate::search::{Hit, SEARCH_ECHO, SEARCH_MARK, SEARCH_MSG, SEARCH_OPT, do_search};
+use crate::search::{Hit, do_search};
 use crate::state::virtual_active;
 use crate::window::goto_last_used_tab;
 use core::ffi::c_int;
@@ -73,11 +74,7 @@ pub(crate) fn nv_search(cmd_arg: &mut CmdArg) {
     // Reading the pattern may itself have moved the cursor ('incsearch'),
     // in which case the previous position is already on the jump list.
     let moved_while_typing = cmd_arg.arg != 0 || !equalpos(save_cursor, Win::current().w_cursor());
-    let mark = if moved_while_typing {
-        0
-    } else {
-        SEARCH_MARK as c_int
-    };
+    let mark = SearchFlags::MARK.when(!moved_while_typing);
     // A copy: the command keeps its buffer for the redo.
     let pat = cmd_arg.search_text().to_vec();
     normal_search(cmd_arg, cmd_arg.cmdchar.raw(), &pat, mark, None);
@@ -95,15 +92,15 @@ impl CmdArg {
 pub(crate) fn nv_next(cmd_arg: &mut CmdArg) {
     let old = Win::current().w_cursor();
     let mut wrapped = false;
-    let opt = SEARCH_MARK as c_int | cmd_arg.arg;
+    // `N` is `n` with `REV` as its argument.
+    let opt = SearchFlags::MARK | SearchFlags::from_bits(cmd_arg.arg);
     let i = normal_search(cmd_arg, 0, b"", opt, Some(&mut wrapped));
     // A match that lands where the cursor already is, without having
     // wrapped, is the one we are standing on: search once more so `n`
     // always moves.
     if i == Some(Hit::Match) && !wrapped && equalpos(old, Win::current().w_cursor()) {
         cmd_arg.count1 += 1;
-        let again = SEARCH_MARK as c_int | cmd_arg.arg;
-        normal_search(cmd_arg, 0, b"", again, None);
+        normal_search(cmd_arg, 0, b"", opt, None);
         cmd_arg.count1 -= 1;
     }
     if i.is_some() && current_match_is_distinct() {
@@ -119,7 +116,7 @@ pub(crate) fn normal_search(
     cmd_arg: &mut CmdArg,
     dir: c_int,
     pat: &[u8],
-    opt: c_int,
+    opt: SearchFlags,
     wrapped: Option<&mut bool>,
 ) -> Option<Hit> {
     let mut sia = SearchItArg::default();
@@ -132,7 +129,7 @@ pub(crate) fn normal_search(
     op.edit().use_reg_one = true;
     Win::current().set_w_set_curswant(true);
 
-    let flags = opt | SEARCH_OPT as c_int | SEARCH_ECHO as c_int | SEARCH_MSG as c_int;
+    let flags = opt | SearchFlags::OPT | SearchFlags::ECHO | SearchFlags::MSG;
     let n = cmd_arg.count1;
     let i = do_search(
         Some(&mut *op.edit()),

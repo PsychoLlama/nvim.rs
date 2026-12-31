@@ -16,10 +16,7 @@ use crate::option::cpo_has;
 use crate::option::defs::{CpoFlag, ShmFlag};
 use crate::pos::MAXCOL;
 use crate::regexp::{LineMatcher, RE_SEARCH, walk_lines};
-use crate::search::{
-    SEARCH_COL, SEARCH_END, SEARCH_HIS, SEARCH_KEEP, SEARCH_MSG, SEARCH_NOOF, SEARCH_PEEK,
-    SEARCH_START,
-};
+use crate::search::SearchFlags;
 use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
 use core::ffi::c_int;
@@ -58,7 +55,7 @@ struct Searcher<'a, 'm> {
     tm: Option<&'a ProfTime>,
     /// Set when the limit was passed.
     timed_out: bool,
-    options: c_int,
+    options: SearchFlags,
     /// `'cpo'` contains `c`: a repeated search continues from the end of
     /// the previous match rather than one character past its start.
     from_match_end: bool,
@@ -70,8 +67,8 @@ struct Searcher<'a, 'm> {
 impl Searcher<'_, '_> {
     /// Whether one of the `SEARCH_*` option bits is set.
     #[inline(always)]
-    fn opt(&self, flag: c_int) -> bool {
-        self.options & flag != 0
+    fn opt(&self, flag: SearchFlags) -> bool {
+        self.options.has(flag)
     }
 
     /// Run the pattern against line `lnum` from column `col`.
@@ -166,7 +163,7 @@ impl Searcher<'_, '_> {
         first_match: bool,
     ) -> bool {
         while found.start.lnum == LineNr::ZERO
-            && if self.opt(SEARCH_END) && first_match {
+            && if self.opt(SearchFlags::END) && first_match {
                 // A match landing on the NUL puts the cursor one back
                 // afterwards; compare against that, or `/$` sticks at
                 // the end of the line.
@@ -193,7 +190,7 @@ impl Searcher<'_, '_> {
                 // ignoring `\zs`.
                 self.step_over(lnum, self.matcher.matchcol())
             };
-            if matchcol == ColNr::ZERO && self.opt(SEARCH_START) {
+            if matchcol == ColNr::ZERO && self.opt(SearchFlags::START) {
                 return true;
             }
             if self.byte_at(lnum, matchcol) == b'\0' {
@@ -269,10 +266,10 @@ impl Searcher<'_, '_> {
     }
 
     /// Whether the match `exec` last reported begins (or, with
-    /// `SEARCH_END`, ends) before the start position.
+    /// `SearchFlags::END`, ends) before the start position.
     #[inline(always)]
     fn before_start_pos(&self, lnum: LineNr, start: StartPos) -> bool {
-        if self.opt(SEARCH_END) {
+        if self.opt(SearchFlags::END) {
             let end = self.matcher.end(0);
             lnum + end.lnum.get() < start.pos.lnum
                 || (lnum + end.lnum.get() == start.pos.lnum
@@ -322,7 +319,7 @@ impl Searcher<'_, '_> {
             // Start in the current line, unless searching backwards from
             // column 0 without accepting a match there — skipping back a
             // line is then free.
-            if dir == BACKWARD && start.pos.col == ColNr::ZERO && !self.opt(SEARCH_START) {
+            if dir == BACKWARD && start.pos.col == ColNr::ZERO && !self.opt(SearchFlags::START) {
                 lnum = pos.lnum - 1;
                 at_first_line = false;
             } else {
@@ -348,7 +345,7 @@ impl Searcher<'_, '_> {
                     }
 
                     // Look for a match somewhere in line "lnum".
-                    let col = if at_first_line && self.opt(SEARCH_COL) {
+                    let col = if at_first_line && self.opt(SearchFlags::COL) {
                         pos.col
                     } else {
                         ColNr::ZERO
@@ -367,7 +364,9 @@ impl Searcher<'_, '_> {
                         // Cancel the search if a character was typed,
                         // for 'incsearch'. Checking too often would
                         // slow searching down too much.
-                        if self.opt(SEARCH_PEEK) && ((lnum - pos.lnum) & 0x3f) == 0 && char_avail()
+                        if self.opt(SearchFlags::PEEK)
+                            && ((lnum - pos.lnum) & 0x3f) == 0
+                            && char_avail()
                         {
                             break_loop = true;
                             break 'lines;
@@ -463,7 +462,7 @@ impl Searcher<'_, '_> {
         } else {
             1
         };
-        let accept_at_start = self.opt(SEARCH_START);
+        let accept_at_start = self.opt(SearchFlags::START);
         StartPos {
             pos,
             extra_col: if dir == FORWARD {
@@ -486,7 +485,10 @@ impl Searcher<'_, '_> {
         } else {
             LineNr::ONE
         };
-        if !shortmess(ShmFlag::SEARCH) && shortmess(ShmFlag::SEARCHCOUNT) && self.opt(SEARCH_MSG) {
+        if !shortmess(ShmFlag::SEARCH)
+            && shortmess(ShmFlag::SEARCHCOUNT)
+            && self.opt(SearchFlags::MSG)
+        {
             let msg = if dir == BACKWARD {
                 TOP_BOT_MSG
             } else {
@@ -500,13 +502,13 @@ impl Searcher<'_, '_> {
         lnum
     }
 
-    /// Write a match out. With `SEARCH_END` the position is the last
+    /// Write a match out. With `SearchFlags::END` the position is the last
     /// character of the match and `end_pos` gets its start; otherwise the
     /// other way round. An empty match has no last character, so it is
     /// reported as its start either way.
     fn record(&self, lnum: LineNr, found: Found, pos: &mut Pos, end_pos: Option<&mut Pos>) {
         let empty = found.start.lnum == found.end.lnum && found.start.col == found.end.col;
-        let (at, other) = if self.opt(SEARCH_END) && !self.opt(SEARCH_NOOF) && !empty {
+        let (at, other) = if self.opt(SearchFlags::END) && !self.opt(SearchFlags::NOOF) && !empty {
             pos.lnum = lnum + found.end.lnum.get();
             pos.col = found.end.col;
             if found.end.col == ColNr::ZERO {
@@ -546,7 +548,7 @@ impl Searcher<'_, '_> {
 pub(crate) fn search_last_pattern(
     pos: &mut Pos,
     dir: Direction,
-    options: c_int,
+    options: SearchFlags,
     pat_use: c_int,
 ) -> Result<u8, SearchError> {
     let (win, buf) = (Some(Win::current()), Buf::current());
@@ -568,14 +570,14 @@ pub(crate) fn search_last_pattern(
 /// Search for the `count`th occurrence of `pat` in direction `dir`,
 /// starting at `pos` and answering the position found in `pos`.
 ///
-/// - `options & SEARCH_MSG == 0`: no messages at all; `== SEARCH_MSG`:
+/// - `options & SearchFlags::MSG == 0`: no messages at all; `== SearchFlags::MSG`:
 ///   every message, including "not found".
-/// - `options & SEARCH_HIS`: put the pattern in the search history.
-/// - `options & SEARCH_END`: answer the end of the match.
-/// - `options & SEARCH_START`: accept a match at `pos` itself.
-/// - `options & SEARCH_KEEP`: do not remember the pattern.
-/// - `options & SEARCH_PEEK`: give up when a character is typed.
-/// - `options & SEARCH_COL`: start at `pos->col` rather than at zero.
+/// - `options & SearchFlags::HIS`: put the pattern in the search history.
+/// - `options & SearchFlags::END`: answer the end of the match.
+/// - `options & SearchFlags::START`: accept a match at `pos` itself.
+/// - `options & SearchFlags::KEEP`: do not remember the pattern.
+/// - `options & SearchFlags::PEEK`: give up when a character is typed.
+/// - `options & SearchFlags::COL`: start at `pos->col` rather than at zero.
 ///
 /// `win` is the window to search in, `None` for a buffer without one;
 /// `end_pos` gets the end of the match; `pat_use` is which remembered
@@ -594,7 +596,7 @@ pub(crate) fn searchit(
     dir: Direction,
     pat: &[u8],
     count: c_int,
-    options: c_int,
+    options: SearchFlags,
     pat_use: c_int,
     magic: bool,
     extra_arg: Option<&mut SearchItArg>,
@@ -618,13 +620,13 @@ fn search_buffer(
     dir: Direction,
     pat: &[u8],
     count: c_int,
-    options: c_int,
+    options: SearchFlags,
     pat_use: c_int,
     magic: bool,
     extra_arg: Option<&mut SearchItArg>,
 ) -> Result<u8, SearchError> {
     let mut regmatch = RegMMatch::default();
-    let keep = options & (SEARCH_HIS | SEARCH_KEEP);
+    let keep = options.masked(SearchFlags::HIS | SearchFlags::KEEP);
     search_regcomp(pat, RE_SEARCH, pat_use, keep, magic, &mut regmatch)
         .map_err(SearchError::Pattern)?;
     search_compiled(
@@ -653,7 +655,7 @@ pub(crate) fn searchit_compiled(
     pos: &mut Pos,
     end_pos: Option<&mut Pos>,
     dir: Direction,
-    options: c_int,
+    options: SearchFlags,
     extra_arg: Option<&mut SearchItArg>,
 ) -> Result<u8, SearchError> {
     let found = search_compiled(
@@ -675,7 +677,7 @@ fn search_compiled(
     end_pos: Option<&mut Pos>,
     dir: Direction,
     count: c_int,
-    options: c_int,
+    options: SearchFlags,
     mut extra_arg: Option<&mut SearchItArg>,
 ) -> Result<u8, SearchError> {
     // Stop after this line number, when it is not zero.
@@ -749,7 +751,7 @@ pub(crate) fn searchit_buf(
     end_pos: &mut Pos,
     dir: Direction,
     pat: &CStr,
-    options: c_int,
+    options: SearchFlags,
     pat_use: c_int,
 ) -> bool {
     let pat = pat.to_bytes();
@@ -778,7 +780,7 @@ pub(crate) fn search_in_current(
     pos: &mut Pos,
     dir: Direction,
     pat: &[u8],
-    options: c_int,
+    options: SearchFlags,
     magic: bool,
     stop_lnum: LineNr,
     deadline: &ProfTime,

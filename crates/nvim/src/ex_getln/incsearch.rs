@@ -376,12 +376,12 @@ pub(crate) fn may_do_incsearch_highlighting(
     let mut found = false;
 
     if patlen != 0 || use_last_pat {
-        let mut search_flags = SEARCH_OPT + SEARCH_NOOF + SEARCH_PEEK;
+        let mut search_flags = SearchFlags::OPT | SearchFlags::NOOF | SearchFlags::PEEK;
         if !p_hls() {
-            search_flags += SEARCH_KEEP;
+            search_flags |= SearchFlags::KEEP;
         }
         if SEARCH_FIRST_LINE.get() != LineNr::ZERO {
-            search_flags += SEARCH_START;
+            search_flags |= SearchFlags::START;
         }
         // Half a second of search time.
         let tm: ProfTime = profile_setlimit(500);
@@ -632,7 +632,7 @@ pub(crate) fn may_do_command_line_next_incsearch(
     ui_busy_start();
     ui_flush();
 
-    let mut search_flags = SEARCH_NOOF;
+    let mut search_flags = SearchFlags::NOOF;
 
     // The pattern and any offset after it, up to the end of the line: do
     // not search for the search end delimiter, unless it is part of the
@@ -648,12 +648,12 @@ pub(crate) fn may_do_command_line_next_incsearch(
             // beginning of the next column.
             decl(&mut t);
         }
-        search_flags += SEARCH_COL;
+        search_flags |= SearchFlags::COL;
     } else {
         t = s.match_start;
     }
     if !p_hls() {
-        search_flags += SEARCH_KEEP;
+        search_flags |= SearchFlags::KEEP;
     }
 
     let no_emsg = Suppress::emsg();

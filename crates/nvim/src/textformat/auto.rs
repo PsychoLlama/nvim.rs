@@ -82,7 +82,7 @@ pub fn auto_format(trailblank: bool, prev_line: bool) {
 
     // Skip it as well when white space was just typed in the middle of a
     // line. Reformatting would join the paragraph and re-wrap it, and
-    // `OPENLINE_DELSPACES` would eat that space at the break. Deferring
+    // `OpenLineFlags::DELSPACES` would eat that space at the break. Deferring
     // means the next non-white character lands next to the space, which
     // protects it, and the keystroke after that reformats properly.
     if !old.is_empty()

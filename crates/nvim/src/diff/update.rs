@@ -245,7 +245,7 @@ type Anchors = [[LineNr; MAX_DIFF_ANCHORS as usize]; DB_COUNT as usize];
 fn read_anchors(tabpage: TabPage) -> (Anchors, usize) {
     let mut anchors: Anchors = [[LineNr::ZERO; MAX_DIFF_ANCHORS as usize]; DB_COUNT as usize];
     let mut num_anchors = c_int::MAX;
-    if DIFF_FLAGS.get() & DIFF_ANCHOR != 0 {
+    if DIFF_FLAGS.get().has(DiffFlags::ANCHOR) {
         for idx in 0..DB_COUNT as usize {
             if tabpage.tp_diffbuf()[idx].is_none() {
                 continue;
@@ -275,7 +275,7 @@ fn read_anchors(tabpage: TabPage) -> (Anchors, usize) {
 /// `'diffexpr'` overrides `'diffopt'`'s `internal`.
 pub fn diff_internal() -> c_int {
     let no_diffexpr = !P_DEX.is_set();
-    c_int::from(DIFF_FLAGS.get() & DIFF_INTERNAL != 0 && no_diffexpr)
+    c_int::from(DIFF_FLAGS.get().has(DiffFlags::INTERNAL) && no_diffexpr)
 }
 
 /// `:diffupdate`.

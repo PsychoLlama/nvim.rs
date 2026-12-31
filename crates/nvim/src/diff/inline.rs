@@ -22,7 +22,7 @@ use core::ffi::c_int;
 /// Only the `inline:char`/`inline:word` modes cache anything; the simple rule
 /// is recomputed per line.
 pub fn diff_update_line(lnum: LineNr) {
-    if DIFF_FLAGS.get() & ALL_INLINE_DIFF == 0 {
+    if !DIFF_FLAGS.get().has(ALL_INLINE_DIFF) {
         return;
     }
     let tp = TabPage::current();
@@ -71,11 +71,11 @@ impl DiffLine {
 /// How 'diffopt' says to look for changes inside a line.
 fn inline_option() -> Inline {
     let flags = DIFF_FLAGS.get();
-    if flags & DIFF_INLINE_WORD != 0 {
+    if flags.has(DiffFlags::INLINE_WORD) {
         Inline::Words
-    } else if flags & DIFF_INLINE_CHAR != 0 {
+    } else if flags.has(DiffFlags::INLINE_CHAR) {
         Inline::Chars
-    } else if flags & DIFF_INLINE_NONE != 0 {
+    } else if flags.has(DiffFlags::INLINE_NONE) {
         Inline::None
     } else {
         Inline::Simple
@@ -118,13 +118,13 @@ pub fn f_diff_hl_id(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     static PREV_LNUM: GlobalCell<LineNr> = GlobalCell::new(LineNr::ZERO);
     static CHANGEDTICK: GlobalCell<VarNumber> = GlobalCell::new(0);
     static FNUM: GlobalCell<c_int> = GlobalCell::new(0);
-    static PREV_DIFF_FLAGS: GlobalCell<c_int> = GlobalCell::new(0);
+    static PREV_DIFF_FLAGS: GlobalCell<DiffFlags> = GlobalCell::new(DiffFlags::NONE);
     static CHANGE_START: GlobalCell<c_int> = GlobalCell::new(0);
     static CHANGE_END: GlobalCell<c_int> = GlobalCell::new(0);
     static HL_ID: GlobalCell<Hlf> = GlobalCell::new(HLF_NONE);
 
     let mut diffline = DiffLine::default();
-    let cache_results = DIFF_FLAGS.get() & ALL_INLINE_DIFF == 0;
+    let cache_results = !DIFF_FLAGS.get().has(ALL_INLINE_DIFF);
     let lnum = tv_get_lnum(&args[0]).max(LineNr::ZERO);
 
     let stale = !cache_results

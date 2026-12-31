@@ -182,7 +182,7 @@ pub(crate) struct FindTags {
     /// The name of the tags file being read.
     pub(crate) tag_fname: XString,
     /// The `TAG_*` flags the caller passed.
-    pub(crate) flags: c_int,
+    pub(crate) flags: TagFlags,
     /// Only help tags are wanted.
     pub(crate) help_only: bool,
     /// At least one tags file was opened; otherwise E433.
@@ -213,13 +213,13 @@ pub(crate) struct FindTags {
 
 impl FindTags {
     /// The state for one search.
-    fn new(flags: c_int, mincount: c_int) -> Self {
+    fn new(flags: TagFlags, mincount: c_int) -> Self {
         FindTags {
             stop_searching: false,
             ignore_case: false,
             tag_fname: XString::default(),
             flags,
-            help_only: flags & TAG_HELP != 0,
+            help_only: flags.has(TagFlags::HELP),
             did_open: false,
             mincount,
             linear: false,
@@ -286,7 +286,7 @@ impl FindTags {
         let held = buffer.read();
         let fname = held.name.shown().map_or(&[][..], CStr::to_bytes);
         let flen = fname.len();
-        if self.flags & TAG_KEEP_LANG != 0
+        if self.flags.has(TagFlags::KEEP_LANG)
             && self.help_lang_find.is_none()
             && flen > 4
             && fname[flen - 1] == b'x'
@@ -328,7 +328,7 @@ impl FindTags {
     /// files are read instead. `Some(false)` when it could not be used --
     /// the search then answers no list; `Some(true)` when its tags are in.
     fn apply_tagfunc(&mut self, pat: &CStr, buf_ffname: Option<&CStr>) -> Option<bool> {
-        if self.flags & TAG_NO_TAGFUNC != 0
+        if self.flags.has(TagFlags::NO_TAGFUNC)
             || TAGFUNC_RUNNING.get()
             || !Buf::current().read().b_p_tfu.is_set()
         {
@@ -372,7 +372,7 @@ impl FindTags {
 
         let options = Options {
             ignore_case: self.ignore_case,
-            ignore_folded_case: p_ic() || self.flags & TAG_NOIC == 0,
+            ignore_folded_case: p_ic() || !self.flags.has(TagFlags::NOIC),
             bisect: !self.linear,
         };
         let mut scan = Scan::new(file, query, options, names);
@@ -447,25 +447,25 @@ fn lang_is(at: &[u8], lang: [u8; 2]) -> bool {
 /// 2. a global tag matching but for case, in another file;
 /// 1. a static tag matching but for case, in another file.
 ///
-/// `flags` is a set of `TAG_HELP` (only help tags), `TAG_NAMES` (answer
-/// only the names), `TAG_REGEXP` (`pat` is a regexp), `TAG_NOIC` (do not
-/// always ignore case), `TAG_KEEP_LANG` (keep the help language) and
-/// `TAG_NO_TAGFUNC` (do not call `'tagfunc'`).
+/// `flags` is a set of `TagFlags::HELP` (only help tags), `TagFlags::NAMES` (answer
+/// only the names), `TagFlags::REGEXP` (`pat` is a regexp), `TagFlags::NOIC` (do not
+/// always ignore case), `TagFlags::KEEP_LANG` (keep the help language) and
+/// `TagFlags::NO_TAGFUNC` (do not call `'tagfunc'`).
 ///
 /// `mincount` is `MAXCOL` to find every match, otherwise how many are
 /// enough. `buf_ffname` is the buffer whose matches take priority; it is the
 /// caller's own copy, because `'tagfunc'` may rename the buffer.
 fn search(
     pat: &[u8],
-    flags: c_int,
+    flags: TagFlags,
     mincount: c_int,
     buf_ffname: Option<&CStr>,
 ) -> Option<Vec<Found>> {
     // Find every match when the caller wants them all, and also for
     // completion, where the count is only a cut-off.
     let findall = mincount == c_int::MAX || mincount == TAG_MANY;
-    let has_re = flags & TAG_REGEXP != 0;
-    let noic = flags & TAG_NOIC != 0;
+    let has_re = flags.has(TagFlags::REGEXP);
+    let noic = flags.has(TagFlags::NOIC);
     // The pattern as the caller gave it, for 'tagcase' and 'tagfunc'.
     let pattern = XString::from_bytes(cstr::until_nul(pat));
 
@@ -491,7 +491,7 @@ fn search(
     }
 
     let help_save = Buf::current().b_help();
-    if flags & TAG_HELP != 0 {
+    if flags.has(TagFlags::HELP) {
         Buf::current().set_b_help(true);
     }
 
@@ -530,7 +530,7 @@ fn search(
             regmatch: RefCell::new(regmatch.flatten().unwrap_or_default()),
             name: RefCell::default(),
             conversion: RefCell::new(CONV_NONE_INIT),
-            is_completion: flags & TAG_INS_COMP != 0,
+            is_completion: flags.has(TagFlags::INS_COMP),
         }),
     };
 
@@ -541,7 +541,7 @@ fn search(
         searched = tagfunc.unwrap_or(false);
         if tagfunc.is_none() {
             // A ".txt" help file keeps "en" as its language.
-            if flags & TAG_KEEP_LANG != 0 && st.help_lang_find.is_none() {
+            if flags.has(TagFlags::KEEP_LANG) && st.help_lang_find.is_none() {
                 let buffer = Buf::current();
                 let held = buffer.read();
                 let fname = held.name.shown().map_or(&[][..], CStr::to_bytes);
@@ -575,7 +575,7 @@ fn search(
             }
 
             if !st.stop_searching {
-                if !st.did_open && flags & TAG_VERBOSE != 0 {
+                if !st.did_open && flags.has(TagFlags::VERBOSE) {
                     tag_emsg(c"E433: No tags file");
                 }
                 searched = true;
@@ -592,15 +592,15 @@ fn search(
 
 /// Search the tags files that apply for tags matching `pat`: the lines
 /// that matched, best first, or `None` when the search could not run. See
-/// [`search`] for the order, the flags and the `None`; `TAG_NAMES` and
-/// `TAG_HELP` have callers of their own.
+/// [`search`] for the order, the flags and the `None`; `TagFlags::NAMES` and
+/// `TagFlags::HELP` have callers of their own.
 pub(crate) fn find_tags(
     pat: &[u8],
-    flags: c_int,
+    flags: TagFlags,
     mincount: c_int,
     buf_ffname: Option<&CStr>,
 ) -> Option<Vec<TagMatch>> {
-    debug_assert_eq!(flags & (TAG_NAMES | TAG_HELP), 0);
+    debug_assert!(!flags.has(TagFlags::NAMES | TagFlags::HELP));
     let found = search(pat, flags, mincount, buf_ffname)?;
     Some(
         found
@@ -614,11 +614,11 @@ pub(crate) fn find_tags(
 /// insert-mode completion, each name's search pattern after it.
 pub(crate) fn find_tag_names(
     pat: &[u8],
-    flags: c_int,
+    flags: TagFlags,
     mincount: c_int,
     buf_ffname: Option<&CStr>,
 ) -> Option<Vec<XString>> {
-    let found = search(pat, flags | TAG_NAMES, mincount, buf_ffname)?;
+    let found = search(pat, flags | TagFlags::NAMES, mincount, buf_ffname)?;
     Some(
         found
             .into_iter()
@@ -634,10 +634,10 @@ pub(crate) type HelpTagMatch = (Vec<u8>, Vec<u8>);
 /// [`find_tags`] of a help pattern: each match as its two fields.
 pub(crate) fn find_help_tag_matches(
     pat: &CStr,
-    flags: c_int,
+    flags: TagFlags,
     mincount: c_int,
 ) -> Option<Vec<HelpTagMatch>> {
-    debug_assert_ne!(flags & TAG_HELP, 0);
+    debug_assert!(flags.has(TagFlags::HELP));
     let found = search(pat.to_bytes(), flags, mincount, None)?;
     Some(
         found

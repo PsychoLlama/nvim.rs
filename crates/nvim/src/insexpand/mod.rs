@@ -6,9 +6,9 @@ use crate::autocmd::defs::AutoEvent;
 use crate::eval::typval::TV_INITIAL_VALUE;
 use crate::fuzzy::{FUZZY_SCORE_NONE, fuzzy_match_str};
 use crate::memory::XString;
-use crate::tag::{
-    LSIZE, TAG_INS_COMP, TAG_MANY, TAG_NOIC, TAG_REGEXP, TAG_VERBOSE, find_tag_names,
-};
+use crate::search::SearchFlags;
+use crate::tag::TagFlags;
+use crate::tag::{LSIZE, TAG_MANY, find_tag_names};
 use crate::types::eval::SAVE_V_EVENT_INIT;
 use core::ffi::{CStr, c_int, c_uint};
 
@@ -85,8 +85,7 @@ use crate::regexp::RegMatch;
 use crate::regexp::{RE_LAST, RE_MAGIC, vim_regcomp, vim_regexec};
 use crate::register::{NUM_REGISTERS, copy_register, get_register_name};
 use crate::search::{
-    BACKWARD, FORWARD, SEARCH_KEEP, SEARCH_NFMSG, find_pattern_in_path, ignorecase,
-    search_for_exact_line, searchit,
+    BACKWARD, FORWARD, find_pattern_in_path, ignorecase, search_for_exact_line, searchit,
 };
 use crate::spell::{
     SMT_ALL, complete_spelling, expand_spelling, spell_expand_check_cap, spell_word_start,
