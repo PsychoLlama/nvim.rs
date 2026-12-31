@@ -54,6 +54,25 @@ copied.
   passes it over; upstream writes past its buffer.
 - A `CmdAtom` whose origin buffer was wiped before it is emitted: the port
   skips the event; upstream reads freed memory.
+- `:tabdo` when an autocommand closes the tab page it goes to: the port stops
+  there; upstream reads the freed tab page for the next one.
+- `g$` in a window whose 'number' column leaves no room for text: the port
+  leaves the cursor; upstream divides by zero.
+- A conceal extmark with a replacement on a line break past the last column: the
+  port leaves the replacement out; upstream writes past the line buffer.
+- An autocommand that wipes buffers while the location or quickfix window
+  changes buffers: the port leaves the shown buffer loaded; upstream asserts.
+
+## Editing
+
+- `'.` after `J`, or after deleting text across lines, is where the lines were
+  joined. Upstream leaves it at the start of the line below, which may not exist
+  any more: `` `. `` is then E19.
+- `Vp` over the only line of a buffer, an empty one, leaves no empty line behind,
+  also when that line was typed or set (as Neovim v0.12 did).
+- `nvim_win_set_height()` and `nvim_win_resize()` on a window in another tab page
+  change that tab page's 'cmdheight'. Upstream changes the current one's, whose
+  windows do not get the rows.
 
 ## Port identity
 

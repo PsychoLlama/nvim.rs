@@ -100,11 +100,17 @@ impl Cells {
     /// in [`Cells::cc`] how extmark-conceal treats it. Call with the read
     /// cursor still on the character, after the decoration walk.
     #[inline(always)]
-    pub(super) fn display_char(&mut self, window: Win) -> ScreenChar {
-        if !(self.has_decor && self.lc.enabled) {
+    pub(super) fn display_char(&mut self, wlv: &WinLineVars, window: Win) -> ScreenChar {
+        if !(self.has_decor && self.lc.enabled) || self.line_break_past_edge(wlv) {
             return self.cell_char;
         }
         self.display_char_concealed(window)
+    }
+
+    /// The line's text filled the row, so there is no cell left on it for a
+    /// replacement of the line break, and the line does not wrap for one.
+    pub(super) fn line_break_past_edge(&self, wlv: &WinLineVars) -> bool {
+        self.cell_char == ScreenChar::EMPTY && wlv.col >= self.view_width
     }
 
     #[inline(never)]

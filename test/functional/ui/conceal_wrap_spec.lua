@@ -1625,4 +1625,26 @@ describe('conceal-aware wrapping with multiple windows on one buffer (#14409)', 
     eq({ 2, 0 }, api.nvim_win_get_cursor(0))
     eq('', api.nvim_get_vvar('errmsg'))
   end)
+
+  it('leaves out the replacement of a line break past the edge', function()
+    clear()
+    local ns = api.nvim_create_namespace('conceal_wrap_edge')
+    command('set conceallevel=2 concealcursor=n laststatus=0')
+    local width = fn.winwidth(0)
+    for _, wrap in ipairs({ true, false }) do
+      api.nvim_set_option_value('wrap', wrap, { win = 0 })
+      for _, len in ipairs({ width - 1, width }) do
+        for _, char in ipairs({ 'x', '\u{4f60}' }) do
+          api.nvim_buf_clear_namespace(0, ns, 0, -1)
+          api.nvim_buf_set_lines(0, 0, -1, false, { 'a', ('q'):rep(len), 'r' })
+          local opts = { conceal = char, end_row = 2, end_col = 0 }
+          api.nvim_buf_set_extmark(0, ns, 1, len, opts)
+          command('redraw')
+          local last = len == width and 'q' or char == 'x' and 'x' or '>'
+          eq(last, fn.screenstring(2, width))
+          eq('r', fn.screenstring(3, 1))
+        end
+      end
+    end
+  end)
 end)

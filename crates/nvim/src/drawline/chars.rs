@@ -210,7 +210,7 @@ impl Cells {
         }
 
         // Extmark-conceal shows a replacement, or nothing (NUL).
-        let disp_char = self.display_char(window);
+        let disp_char = self.display_char(wlv, window);
         if wlv.col >= self.view_width - 1
             && disp_char != ScreenChar::EMPTY
             && schar_cells(disp_char) == 2

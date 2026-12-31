@@ -167,7 +167,10 @@ pub(crate) fn nv_g_dollar_cmd(cmd_arg: &mut CmdArg) {
             win.validate_virtcol();
             let virtcol = cursor_disp_vcol(win);
             let mut i = width1 - 1;
-            if virtcol >= ColNr::new(width1) {
+            if width2 <= 0 {
+                // The number column fills the window: no text to move over.
+                i = virtcol.get();
+            } else if virtcol >= ColNr::new(width1) {
                 i += ((virtcol - width1).get() / width2 + 1) * width2;
             }
             coladvance(win, disp_vcol2vcol(win, win.cursor().lnum(), ColNr::new(i)));

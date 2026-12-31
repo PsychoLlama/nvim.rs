@@ -449,6 +449,7 @@ impl Cells {
         let syntax_conceal = self.syntax_flags.has(SynFlags::CONCEAL);
         let wants_conceal = self.lc.enabled
             && !(cc.extconceal && self.did_decrement_ptr)
+            && !self.line_break_past_edge(wlv)
             && (cc.reflow || syntax_conceal || self.has_match_conc > 0 || self.decor_conceal > 0);
         if !wants_conceal {
             self.prev_syntax_id = 0;

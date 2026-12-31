@@ -269,7 +269,12 @@ fn listdo_walk(excmd: &mut ExArg, list: ListDo) {
                 let Some(cur) = tp.and_then(valid_tab) else {
                     break;
                 };
+                let id = cur.id();
                 goto_tab(cur, true, true);
+                // An autocommand may have closed it.
+                let Some(cur) = valid_tab(id) else {
+                    break;
+                };
                 tp = cur.next().map(TabPage::id);
             }
             ListDo::Buffers => {

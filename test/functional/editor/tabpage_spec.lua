@@ -198,4 +198,13 @@ describe('tabpage', function()
       assert_alive()
     end
   )
+  it(':tabdo stops when an autocommand closes the tab page it goes to', function()
+    command('tabnew | tabnew | tabfirst')
+    command('autocmd BufEnter * ++nested ++once tabclose!')
+    command('let g:seen = 0 | tabdo let g:seen += 1')
+    assert_alive()
+    eq(2, fn.tabpagenr('$'))
+    -- Only in the first, which it started in.
+    eq(1, api.nvim_get_var('seen'))
+  end)
 end)

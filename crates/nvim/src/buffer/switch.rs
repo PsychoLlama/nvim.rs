@@ -707,17 +707,15 @@ fn unload_buffer(
         if let Some(holder) = first_window()
             && buffer.raw() != Buf::current_raw()
             && bufref.valid()
+            && Win::current().w_floating()
             && holder.w_buffer() == buffer
             && only_window(holder, None)
         {
             // Into the holder without entering it: the caller keeps focus,
             // and BufEnter does not fire for the buffer being deleted. The
-            // current window is a float: the buffer is not current, yet
-            // the last non-float shows it.
-            assert!(
-                Win::current().w_floating(),
-                "a buffer shown by the last non-float, yet not current, is deleted from a float"
-            );
+            // current window is a float when the buffer is not current yet
+            // the last non-float shows it, unless an autocommand put another
+            // buffer in the current window: then the buffer stays loaded.
             let (switch, entered) =
                 CtxSwitch::to_win(holder, Some(TabPage::current()), CtxSwitchFlags::NO_DISPLAY);
             assert!(

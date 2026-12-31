@@ -185,3 +185,13 @@ it(':vimgrep can specify Unicode pattern without delimiters', function()
     :vimgrep →^                              |
   ]])
 end)
+
+it(':cexpr survives an autocommand that wipes all buffers', function()
+  clear()
+  command('set hidden')
+  command('autocmd BufWinLeave * ++nested silent! %bwipe!')
+  command('lexpr "x.c:3:a" | lopen')
+  command('cexpr ["x.c:1:b", "y.c:9:c"]')
+  n.assert_alive()
+  eq(2, #fn.getqflist())
+end)
