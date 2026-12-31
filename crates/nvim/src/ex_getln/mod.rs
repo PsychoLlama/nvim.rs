@@ -133,13 +133,13 @@ use crate::state::{
     state_enter, state_handle_k_event,
 };
 use crate::strings::escaped_bytes;
+use crate::types::Key;
 use crate::types::eval::SAVE_V_EVENT_INIT;
 use crate::types::{
     ApiString, Array, Boolean, Buffer, Callback, CmdAddr, CmdLine, CmdMod, CmdParseInfo,
-    CmdParseMagic, ColNr, Direction, DispTick, Error, ExArg, ExArgt, Handle, Integer, LineNr,
-    Object, OptInt, Pos, ProfTime, SaveVEvent, TypVal, VarNumber,
+    CmdParseMagic, ColNr, Direction, DispTick, Error, ExArg, Handle, Integer, LineNr, Object,
+    OptInt, Pos, ProfTime, SaveVEvent, TypVal, VarNumber,
 };
-use crate::types::{CmdIdx, EcmdCmd, Key};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{UI_CMDLINE, UI_MESSAGES};
 use crate::ui::{
@@ -383,38 +383,6 @@ pub(crate) const INCSEARCH_STATE_INIT: IncsearchState = IncsearchState {
     match_end: POS_INIT,
     did_incsearch: false,
     incsearch_postponed: false,
-};
-
-/// An all-zero [`ExArg`]; `parse_cmdline` fills it.
-pub(crate) const EXARG_T_INIT: ExArg<'static> = ExArg {
-    line: CmdLine::EMPTY,
-    cmdidx: CmdIdx::append,
-    argt: ExArgt::NONE,
-    skip: false,
-    forceit: false,
-    addr_count: 0,
-    line1: LineNr::ZERO,
-    line2: LineNr::ZERO,
-    number1: 0,
-    number2: 0,
-    addr_type: CmdAddr::Lines,
-    flags: 0,
-    do_ecmd_cmd: EcmdCmd::None,
-    do_ecmd_lnum: LineNr::ZERO,
-    append: false,
-    usefilter: false,
-    amount: 0,
-    regname: RegName::UNNAMED,
-    force_bin: None,
-    read_edit: false,
-    mkdir_p: false,
-    force_ff: None,
-    force_enc: None,
-    bad_char: 0,
-    useridx: 0,
-    errmsg: None,
-    source: None,
-    cond_stack: None,
 };
 
 /// An all-zero [`CmdParseInfo`]; `parse_cmdline` fills it.

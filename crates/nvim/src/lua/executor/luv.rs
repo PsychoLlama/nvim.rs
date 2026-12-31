@@ -18,11 +18,12 @@
 // names.
 #![allow(non_camel_case_types)]
 
+use crate::cstr::until_nul;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use std::io::Write;
 
-use super::{LuvError, fast_pcall, nlua_get_error, nlua_init_state, report_luv_error, until_nul};
+use super::{LuvError, fast_pcall, nlua_get_error, nlua_init_state, report_luv_error};
 use crate::message::E_OUTOFMEM;
 use ::libc::pthread_exit;
 use eventloop::schedule_deferred_job;

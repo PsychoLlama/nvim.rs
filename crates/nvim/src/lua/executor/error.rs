@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cstr::until_nul;
 use core::ffi::{CStr, c_int};
 
 use super::{IN_FAST_CALLBACK, LUA_ERRMEM, LUVF_CALLBACK_NOEXIT};
@@ -45,12 +46,6 @@ lua_functions! {
 /// broken: answers the error object unchanged.
 fn no_traceback(_: &mut Stack) -> Result<c_int, Raise> {
     Ok(1)
-}
-
-/// The bytes a C string's copy of `bytes` would keep: up to the first NUL.
-pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    &bytes[..end]
 }
 
 /// The error on top of the stack as text, replacing it in place (the stack

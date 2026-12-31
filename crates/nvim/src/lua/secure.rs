@@ -2,7 +2,8 @@
 
 //! `:trust`, the ex-command face of `vim.secure.trust`.
 
-use crate::lua::executor::{nlua_error, nlua_pcall, until_nul, with_main_stack};
+use crate::cstr::until_nul;
+use crate::lua::executor::{nlua_error, nlua_pcall, with_main_stack};
 use crate::types::ExArg;
 use core::ffi::CStr;
 use luajit::stack::At;

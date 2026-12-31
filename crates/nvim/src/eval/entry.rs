@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::api::private::converter::vim_to_object;
+use crate::charset::skip;
 use crate::cstr;
 use crate::eval::Parsed;
 use crate::eval::callback_call;
@@ -376,27 +377,6 @@ pub(crate) fn call_func_retlist(func: &CStr, argv: &[TypVal]) -> Option<TypVal> 
     Some(rettv)
 }
 
-/// The number `text` starts with, as C's `atol` reads it: white space, a
-/// sign and digits, saturating rather than overflowing.
-fn leading_long(text: &[u8]) -> VarNumber {
-    let skip = text
-        .iter()
-        .take_while(|&&b| matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
-        .count();
-    let mut rest = &text[skip..];
-    let negative = rest.first() == Some(&b'-');
-    if matches!(rest.first(), Some(b'-' | b'+')) {
-        rest = &rest[1..];
-    }
-    let mut n: i128 = 0;
-    for &b in rest.iter().take_while(|b| b.is_ascii_digit()) {
-        n = (n * 10 + i128::from(b - b'0')).min(i128::from(VarNumber::MAX) + 1);
-    }
-    let n = if negative { -n } else { n };
-    VarNumber::try_from(n.clamp(i128::from(VarNumber::MIN), i128::from(VarNumber::MAX)))
-        .expect("clamped to a Number")
-}
-
 /// Run 'foldexpr' for the window's current line: the level, and the leading
 /// marker character (`>`, `<`, `=`, `a`, `s`) when there was one, else NUL.
 pub(crate) fn eval_foldexpr(window: Win) -> (c_int, c_int) {
@@ -433,7 +413,7 @@ pub(crate) fn eval_foldexpr(window: Win) -> (c_int, c_int) {
                     marker = c_int::from(first);
                     digits = &digits[1..];
                 }
-                retval = leading_long(digits);
+                retval = skip::decimal(digits).0;
             }
             clear_local(&mut tv);
         }

@@ -93,7 +93,7 @@ pub(crate) fn nlua_require_module(module: &CStr) -> Result<(), Option<Vec<u8>>> 
         // `lua_tolstring`'s C string: up to its first NUL.
         Err(stack
             .to_bytes(At::TOP)
-            .map(|text| super::until_nul(text).to_vec()))
+            .map(|text| crate::cstr::until_nul(text).to_vec()))
     })
 }
 

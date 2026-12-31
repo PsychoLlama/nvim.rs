@@ -138,7 +138,7 @@ pub(crate) fn parse_pattern_and_range(incsearch_start: Pos) -> Option<PatternSpa
         number2: 1,
         line,
         addr_type: CmdAddr::Lines,
-        ..EXARG_T_INIT
+        ..ExArg::EMPTY
     };
 
     // Uninitialised in the C; `parse_command_modifiers` only writes it.

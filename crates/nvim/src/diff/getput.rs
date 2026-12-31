@@ -20,12 +20,9 @@ use crate::narrow::as_index;
 use crate::narrow::len_as_int;
 use crate::narrow::number_as_int;
 use crate::optionstr::OptString;
-use crate::register::RegName;
 use crate::semsg;
 use crate::types::CmdIdx;
-use crate::types::EcmdCmd;
 use crate::types::Handle;
-use crate::types::{CmdLine, ExArgt};
 use crate::winlayer::{Buf, TabPage, Win, windows};
 use ::diffblocks::{LineKind, Status};
 use core::ffi::{CStr, c_int};
@@ -50,39 +47,13 @@ pub fn nv_diffgetput(put: bool, count: size_t) {
         vim_beep(OPT_BO_FLAG_OPERATOR);
         return;
     }
-    let mut ea: ExArg = ExArg {
-        line: CmdLine::EMPTY,
+    let mut ea = ExArg {
         cmdidx: if put {
             CmdIdx::diffput
         } else {
             CmdIdx::diffget
         },
-        argt: ExArgt::NONE,
-        skip: false,
-        forceit: false,
-        addr_count: 0,
-        line1: LineNr::ZERO,
-        line2: LineNr::ZERO,
-        number1: 0,
-        number2: 0,
-        addr_type: CmdAddr::Lines,
-        flags: 0,
-        do_ecmd_cmd: EcmdCmd::None,
-        do_ecmd_lnum: LineNr::ZERO,
-        append: false,
-        usefilter: false,
-        amount: 0,
-        regname: RegName::UNNAMED,
-        force_bin: None,
-        read_edit: false,
-        mkdir_p: false,
-        force_ff: None,
-        force_enc: None,
-        bad_char: 0,
-        useridx: 0,
-        errmsg: None,
-        source: None,
-        cond_stack: None,
+        ..ExArg::EMPTY
     };
     if count != 0 as size_t {
         ea.set_arg_text(format!("{count}").as_bytes());

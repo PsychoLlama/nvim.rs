@@ -14,9 +14,9 @@ use core::ffi::c_int;
 
 use crate::api::keysets::KeyDict_xdl_diff;
 use crate::api_error;
+use crate::cstr::until_nul;
 use crate::diff::locale_spaces;
 use crate::lua::converter::pop_keydict;
-use crate::lua::executor::until_nul;
 use crate::lua::refs::StackRefs;
 use crate::message_fmt::msg_bytes_opt;
 use crate::types::{Error, Object};

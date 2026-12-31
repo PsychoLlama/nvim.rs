@@ -31,6 +31,7 @@
 #![forbid(unsafe_code)]
 
 use super::{at, is_sep, str_arg_chk};
+use crate::cstr::until_nul;
 use crate::env::{expand_env, home_to_tilde};
 use crate::eval::do_string_sub;
 use crate::eval::funcs::builtin::EvalFuncData;
@@ -134,11 +135,6 @@ impl Fname<'_> {
     fn adopt(&mut self, text: XString) {
         self.adopt_at(text.into_vec_with_nul(), 0);
     }
-}
-
-/// `text` up to its first NUL.
-fn until_nul(text: &[u8]) -> &[u8] {
-    &text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())]
 }
 
 /// Where the part of `s` that may be stripped begins -- past a leading `/`,

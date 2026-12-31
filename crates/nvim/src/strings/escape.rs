@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cstr::until_nul;
 use crate::mbyte::Codepoint;
 
 use super::find_char;
@@ -23,11 +24,6 @@ use crate::ex_docmd::cmdline_var_at;
 use crate::mbyte::c_cluster_len;
 use crate::memory::XString;
 use crate::option::{csh_like_shell, fish_like_shell};
-
-/// The bytes of `text` up to its first NUL.
-fn until_nul(text: &[u8]) -> &[u8] {
-    &text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())]
-}
 
 /// Walk `src` as `vim_strnsave_unquoted` reads it, feeding kept bytes to
 /// `emit`: unescaped double quotes toggle quote mode and vanish; inside

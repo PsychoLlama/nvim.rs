@@ -7,9 +7,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cstr::until_nul;
 use core::ffi::CStr;
 
-use super::{nlua_error, nlua_pcall, nlua_typval_exec, until_nul, with_main_stack};
+use super::{nlua_error, nlua_pcall, nlua_typval_exec, with_main_stack};
 use crate::change::change_line;
 use crate::cursor::check_cursor;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later};

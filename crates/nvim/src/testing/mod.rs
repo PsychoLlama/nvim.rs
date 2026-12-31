@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cstr::until_nul;
 use crate::eval::vars::assert_error;
 use crate::memory::ThinCString;
 use crate::strings::has_bytes;
@@ -299,9 +300,6 @@ fn assert_equalfile(args: &[TypVal]) -> bool {
     if !diff.line1.is_empty() {
         // The lines go in whole, but are compared as far as their first
         // NUL, as the C strings the comparison read them as.
-        fn until_nul(line: &[u8]) -> &[u8] {
-            line.split(|&byte| byte == 0).next().unwrap_or_default()
-        }
         push_lit(&mut message, c" after \"");
         message.extend_from_slice(&diff.line1);
         if until_nul(&diff.line1) != until_nul(&diff.line2) {

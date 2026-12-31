@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::charset::skip;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::NumBuf;
 use crate::normal::visual_active;
@@ -156,7 +157,7 @@ fn relative_win(tabpage: TabPage, twin: Win, arg: &[u8]) -> Result<Option<Win>, 
         b"#" => return Ok(tabpage.prevwin()),
         _ => {}
     }
-    let (count, end) = leading_long(arg);
+    let (count, end, _) = skip::decimal(arg);
     let count = number_as_int(count).max(1);
     let rest = &arg[end..];
     // "j"/"k" walk the layout tree vertically, "h"/"l" horizontally; `count`
@@ -179,33 +180,6 @@ fn relative_win(tabpage: TabPage, twin: Win, arg: &[u8]) -> Result<Option<Win>, 
             Err(Failed)
         }
     }
-}
-
-/// The number `text` starts with and where it ends, as C's `strtol` reads it
-/// in base 10: white space, a sign and digits, saturating at the `long`
-/// range. With no digits the end is 0, the start of the text, as `strtol`'s
-/// is.
-fn leading_long(text: &[u8]) -> (i64, usize) {
-    let skip = text
-        .iter()
-        .take_while(|&&b| matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
-        .count();
-    let mut at = skip;
-    let negative = text.get(at) == Some(&b'-');
-    if matches!(text.get(at), Some(b'-' | b'+')) {
-        at += 1;
-    }
-    let digits = text[at..].iter().take_while(|b| b.is_ascii_digit()).count();
-    if digits == 0 {
-        return (0, 0);
-    }
-    let mut n: i128 = 0;
-    for &b in &text[at..at + digits] {
-        n = (n * 10 + i128::from(b - b'0')).min(i128::from(i64::MAX) + 1);
-    }
-    let n = if negative { -n } else { n };
-    let n = i64::try_from(n.clamp(i128::from(i64::MIN), i128::from(i64::MAX))).unwrap_or(0);
-    (n, at + digits)
 }
 
 /// `win_getid([{winnr} [, {tabnr}]])` — the id of a window named by number.

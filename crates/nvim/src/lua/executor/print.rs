@@ -8,11 +8,12 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cstr::until_nul;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
 use super::call::fast_api_refusal;
-use super::{IN_FAST_CALLBACK, REQUIRE_REF, nlua_error, nlua_get_error, nlua_pcall, until_nul};
+use super::{IN_FAST_CALLBACK, REQUIRE_REF, nlua_error, nlua_get_error, nlua_pcall};
 use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear};
 use crate::ex_getln::{get_user_input, ui_ext_cmdline_block_append, ui_ext_cmdline_block_leave};
 use crate::message::HlMessageChunk;

@@ -283,7 +283,7 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
 ///
 /// Answers true when a preview was shown.
 pub(crate) fn cmdpreview_may_show() -> bool {
-    let mut ea: ExArg = EXARG_T_INIT;
+    let mut ea = ExArg::EMPTY;
     let mut cmdinfo: CmdParseInfo = CMD_PARSE_INFO_INIT;
     // A copy of the command line: the parse writes into it.
     let line = CmdLine::from_bytes(crate::cstr::until_nul(&Cc::current().bytes()));

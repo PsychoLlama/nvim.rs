@@ -15,6 +15,7 @@
 // Unsafe perimeter: the `lua/ffi.rs`, `lua/executor/{luv,state}.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
+use crate::cstr::until_nul;
 use core::ffi::c_int;
 use core::ptr::NonNull;
 use std::ffi::CString;
@@ -337,12 +338,7 @@ pub fn nlua_init_defaults() {
         if super::nlua_pcall(stack, 1, 0).is_err() {
             let error = stack.to_bytes(At::TOP).map(<[u8]>::to_vec);
             let error = error.unwrap_or_else(|| b"(null)".to_vec());
-            to_stderr(&[&error[..until_nul(&error)], b"\n"].concat());
+            to_stderr(&[until_nul(&error), b"\n"].concat());
         }
     })
-}
-
-/// Where a C string's copy of `bytes` would end.
-fn until_nul(bytes: &[u8]) -> usize {
-    bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())
 }

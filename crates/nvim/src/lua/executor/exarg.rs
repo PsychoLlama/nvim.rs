@@ -12,10 +12,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cstr::until_nul;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
-use super::{nlua_error, nlua_pcall, nlua_typval_exec, until_nul, with_main_stack};
+use super::{nlua_error, nlua_pcall, nlua_typval_exec, with_main_stack};
 use crate::ex_docmd::builtin_command_cstr;
 use crate::ex_docmd::state::CMDMOD;
 use crate::lua::converter::push_typval;

@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use super::{PROFILE_FNAME, profile_cmp, profile_msg_str, profiled_functions};
+use crate::fileio::Fgets;
 use crate::keycodes::K_SPECIAL;
 use crate::message::IOSIZE;
 use crate::runtime::defs::SnPrl;
@@ -20,7 +21,7 @@ use crate::types::{ProfTime, ScriptCtx, UserFunc};
 use core::ffi::c_int;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufWriter, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::rc::Rc;
 
@@ -173,60 +174,10 @@ fn func_dump_profile(fd: &mut dyn Write) -> io::Result<()> {
     Ok(())
 }
 
-/// C's `fgets` over `reader`: at most `size - 1` bytes, up to and including
-/// the first newline. `None` at the end of the file with nothing read, or
-/// on a read error.
-fn fgets(reader: &mut impl BufRead, size: usize) -> Option<Vec<u8>> {
-    let limit = size - 1;
-    let mut out = Vec::new();
-    while out.len() < limit {
-        let buf = match reader.fill_buf() {
-            Ok(buf) => buf,
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return None,
-        };
-        if buf.is_empty() {
-            break;
-        }
-        let room = (limit - out.len()).min(buf.len());
-        let take = buf[..room]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(room, |at| at + 1);
-        out.extend_from_slice(&buf[..take]);
-        reader.consume(take);
-        if out.last() == Some(&b'\n') {
-            break;
-        }
-    }
-    (!out.is_empty()).then_some(out)
-}
-
 /// Whether the byte `fgets` left at the last-but-one place of its buffer
 /// says the line did not fit.
 fn filled(c: u8) -> bool {
     c != 0 && c != b'\n'
-}
-
-/// Upstream's `vim_fgets` with an `IOSIZE` buffer: one line of at most
-/// `IOSIZE - 1` bytes. A longer line is cut there and the rest of it read
-/// and thrown away, 199 bytes at a time; when that throwing away reaches
-/// the end of the file, the answer is `None` as at the end of the file,
-/// and the cut line is lost with it.
-fn vim_fgets_line(reader: &mut impl BufRead) -> Option<Vec<u8>> {
-    const DISCARD: usize = 200;
-    let size = IOSIZE as usize;
-    let line = fgets(reader, size)?;
-    if line.len() == size - 1 && filled(line[size - 2]) {
-        // Now throw away the rest of the line.
-        loop {
-            let chunk = fgets(reader, DISCARD)?;
-            if !(chunk.len() == DISCARD - 1 && filled(chunk[DISCARD - 2])) {
-                break;
-            }
-        }
-    }
-    Some(line)
 }
 
 /// One script's source, annotated line by line with its counters. The read
@@ -235,10 +186,11 @@ fn script_dump_source(fd: &mut dyn Write, path: &[u8], counters: &[SnPrl]) -> io
     let Ok(file) = File::open(OsStr::from_bytes(path)) else {
         return writeln!(fd, "Cannot open file!");
     };
-    let mut reader = BufReader::new(file);
+    let mut reader = Fgets::new(file);
+    let mut line = Vec::new();
     let size = IOSIZE as usize;
     let mut i: usize = 0;
-    while let Some(mut line) = vim_fgets_line(&mut reader) {
+    while reader.line_capped(&mut line, size) {
         // When a line has been truncated, append NL, taking care of
         // multibyte characters.
         if line.len() == size - 1 && filled(line[size - 2]) {

@@ -16,6 +16,7 @@ use core::ffi::c_int;
 use crate::api::private::helpers::{
     dict_check_writable, find_buffer_by_handle, find_tab_by_handle, find_window_by_handle,
 };
+use crate::cstr::until_nul;
 use crate::eval::typval::{DictItem, ScopeDictItem};
 use crate::eval::typval::{
     DictRef, TV_INITIAL_VALUE, dict_find, dict_is_watched, dict_watcher_notify, tv_clear, tv_copy,
@@ -24,7 +25,6 @@ use crate::eval::typval::{
 use crate::eval::vars::{VvarStore, before_set_vvar, globvar_dict, vimvar_dict};
 use crate::ex_eval::aborting;
 use crate::lua::converter::{pop_typval, push_typval};
-use crate::lua::executor::until_nul;
 use crate::narrow::number_as_int;
 use crate::runtime::script_autoload_named;
 use crate::types::{ApiString, Error, Handle};

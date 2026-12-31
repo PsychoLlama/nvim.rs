@@ -746,39 +746,44 @@ impl ExArg<'_> {
     }
 }
 
-impl Default for ExArg<'_> {
+impl ExArg<'_> {
     /// The all-zero `ExArg` that `CLEAR_FIELD(ea)` produces upstream.
+    pub(crate) const EMPTY: Self = ExArg {
+        line: CmdLine::EMPTY,
+        cmdidx: CmdIdx::append,
+        argt: ExArgt::NONE,
+        skip: false,
+        forceit: false,
+        addr_count: 0,
+        line1: LineNr::ZERO,
+        line2: LineNr::ZERO,
+        number1: 0,
+        number2: 0,
+        addr_type: CmdAddr::Lines,
+        flags: 0,
+        do_ecmd_cmd: EcmdCmd::None,
+        do_ecmd_lnum: LineNr::ZERO,
+        append: false,
+        usefilter: false,
+        amount: 0,
+        regname: crate::register::RegName::UNNAMED,
+        force_bin: None,
+        read_edit: false,
+        mkdir_p: false,
+        force_ff: None,
+        force_enc: None,
+        bad_char: 0,
+        useridx: 0,
+        errmsg: None,
+        source: None,
+        cond_stack: None,
+    };
+}
+
+impl Default for ExArg<'_> {
+    /// [`ExArg::EMPTY`].
     fn default() -> Self {
-        ExArg {
-            line: CmdLine::EMPTY,
-            cmdidx: CmdIdx::append,
-            argt: ExArgt::NONE,
-            skip: false,
-            forceit: false,
-            addr_count: 0,
-            line1: LineNr::ZERO,
-            line2: LineNr::ZERO,
-            number1: 0,
-            number2: 0,
-            addr_type: CmdAddr::Lines,
-            flags: 0,
-            do_ecmd_cmd: EcmdCmd::None,
-            do_ecmd_lnum: LineNr::ZERO,
-            append: false,
-            usefilter: false,
-            amount: 0,
-            regname: crate::register::RegName::UNNAMED,
-            force_bin: None,
-            read_edit: false,
-            mkdir_p: false,
-            force_ff: None,
-            force_enc: None,
-            bad_char: 0,
-            useridx: 0,
-            errmsg: None,
-            source: None,
-            cond_stack: None,
-        }
+        ExArg::EMPTY
     }
 }
 

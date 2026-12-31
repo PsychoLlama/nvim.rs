@@ -9,13 +9,14 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cstr::until_nul;
 use core::ffi::{CStr, c_int};
 use std::io::Write;
 use std::sync::atomic::Ordering;
 
 use super::{
     BUILTIN_MODULES, call, check_interrupt, core_ui_flush, in_fast_event, loop_poll, nlua_error,
-    nlua_pcall, rpcnotify, rpcrequest, schedule, until_nul, with_main_stack,
+    nlua_pcall, rpcnotify, rpcrequest, schedule, with_main_stack,
 };
 
 use crate::api::extmark::ns_initialized;
