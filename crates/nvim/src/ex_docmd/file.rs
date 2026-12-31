@@ -7,7 +7,7 @@ use crate::buffer::goto_buffer;
 use crate::buffer::{DOBUF_CURRENT, DOBUF_FIRST, DOBUF_LAST, DOBUF_MOD};
 use crate::ex_cmds::do_bang;
 use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};
-use crate::ex_cmds2::{CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT, CCGD_MULTWIN};
+use crate::ex_cmds2::CheckFlags;
 use crate::file_search::{FileNameOpts, find_nth_file_in_path};
 use crate::fileio::{ReadFlags, readfile_named};
 use crate::memfile::buf_swap_name;
@@ -150,10 +150,10 @@ pub(crate) fn ex_recover(excmd: &mut ExArg) {
     RECOVERYMODE.set(true);
     let unsaved = check_changed(
         Buf::current(),
-        (if p_awa() { CCGD_AW } else { 0 })
-            | CCGD_MULTWIN
-            | (if excmd.forceit { CCGD_FORCEIT } else { 0 })
-            | CCGD_EXCMD,
+        CheckFlags::AUTOWRITE.when(p_awa())
+            | CheckFlags::MULTWIN
+            | CheckFlags::FORCEIT.when(excmd.forceit)
+            | CheckFlags::EXCMD,
     );
     if !unsaved
         && (excmd.line.byte_at(excmd.line.arg) == 0

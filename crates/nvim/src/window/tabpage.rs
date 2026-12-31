@@ -498,17 +498,9 @@ fn enter_tab(
     // The TabEnter event would ideally come first, but there is no valid
     // current window yet, which would break some commands. This triggers
     // autocommands, and so may make `tabpage` invalid.
-    let flags = WEE_CURWIN_INVALID
-        | if trigger_enter_autocmds {
-            WEE_TRIGGER_ENTER_AUTOCMDS
-        } else {
-            0
-        }
-        | if trigger_leave_autocmds {
-            WEE_TRIGGER_LEAVE_AUTOCMDS
-        } else {
-            0
-        };
+    let flags = EnterFlags::CURWIN_INVALID
+        | EnterFlags::TRIGGER_ENTER_AUTOCMDS.when(trigger_enter_autocmds)
+        | EnterFlags::TRIGGER_LEAVE_AUTOCMDS.when(trigger_leave_autocmds);
     // The tab page's own current window, which `adopt_tabpage` just made the
     // editor's.
     enter_ext(

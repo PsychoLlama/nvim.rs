@@ -175,7 +175,7 @@ fn prompt_hit_return() -> Key {
                 | SpecialKey::X2mouse
         )
     ) {
-        jump_to_mouse(MOUSE_SETPOS as c_int, None, 0);
+        jump_to_mouse(MouseJump::SETPOS, None, 0);
     } else if !KEY_TYPED.get() || !matches!(c, Key::CAR | Key::NL | KEY_SPACE | Key::CTRL_C | KEY_Q)
     {
         // Put the character back in the typeahead buffer. Not the

@@ -73,13 +73,6 @@ pub use command::{
 };
 pub use eval::{f_argc, f_argidx, f_arglistid, f_argv};
 
-/// `flag` when `cond`, and no bits otherwise — the `cond ? FLAG : 0` the
-/// flag arguments of `buflist_add`, `check_changed` and `do_ecmd` are
-/// assembled from.
-fn flag_if(cond: bool, flag: c_int) -> c_int {
-    if cond { flag } else { 0 }
-}
-
 /// An entry count as an index. Every count here came out of the list
 /// itself, or out of a range already checked against it.
 fn as_count(n: c_int) -> usize {

@@ -326,8 +326,9 @@ impl Closing {
     /// autocommands, and fire `TabLeave` while that is still safe.
     fn enter_next(&self, freed: &Freed) {
         if freed.close_curwin {
-            let flags =
-                WEE_CURWIN_INVALID | WEE_TRIGGER_ENTER_AUTOCMDS | WEE_TRIGGER_LEAVE_AUTOCMDS;
+            let flags = EnterFlags::CURWIN_INVALID
+                | EnterFlags::TRIGGER_ENTER_AUTOCMDS
+                | EnterFlags::TRIGGER_LEAVE_AUTOCMDS;
             enter_ext(freed.next, flags);
             if self.other_buffer {
                 // careful: after this `wp` and `win` may be invalid!

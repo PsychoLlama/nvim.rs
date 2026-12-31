@@ -9,13 +9,12 @@
 #![forbid(unsafe_code)]
 
 use crate::keycodes::ModMask;
+use crate::mouse::MouseJump;
 use crate::types::ColNr;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 
-use super::{
-    MOUSE_FOCUS, MOUSE_LEFT, MOUSE_MAY_STOP_VIS, MOUSE_MAY_VIS, MOUSE_RIGHT, vcols_between,
-};
+use super::{MOUSE_LEFT, MOUSE_RIGHT, vcols_between};
 use crate::input::state::MOD_MASK;
 use crate::normal::{
     VisualMode, set_visual_anchor, set_visual_mode, visual_active, visual_anchor, visual_mode,
@@ -29,7 +28,7 @@ use crate::winlayer::Win;
 /// right click in Visual mode -- the selection's corners before the cursor
 /// moves.
 pub(crate) fn visual_jump_flags(
-    jump_flags: &mut c_int,
+    jump_flags: &mut MouseJump,
     is_click: bool,
     which_button: c_int,
     mouse_can_visual: bool,
@@ -46,10 +45,10 @@ pub(crate) fn visual_jump_flags(
             // Stop Visual mode for a left click in a window, but not when on
             // a status line.
             if visual_active() {
-                *jump_flags |= MOUSE_MAY_STOP_VIS;
+                *jump_flags |= MouseJump::MAY_STOP_VIS;
             }
         } else {
-            *jump_flags |= MOUSE_MAY_VIS;
+            *jump_flags |= MouseJump::MAY_VIS;
         }
         return None;
     }
@@ -58,7 +57,7 @@ pub(crate) fn visual_jump_flags(
         return None;
     }
     if !mouse_can_visual {
-        *jump_flags |= MOUSE_FOCUS;
+        *jump_flags |= MouseJump::FOCUS;
         return None;
     }
 
@@ -71,8 +70,8 @@ pub(crate) fn visual_jump_flags(
             (visual, cursor)
         }
     });
-    *jump_flags |= MOUSE_MAY_VIS;
-    *jump_flags |= MOUSE_FOCUS;
+    *jump_flags |= MouseJump::MAY_VIS;
+    *jump_flags |= MouseJump::FOCUS;
     corners
 }
 

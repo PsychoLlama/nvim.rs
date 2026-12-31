@@ -28,7 +28,7 @@ use crate::arglist::check_arg_idx;
 use crate::autocmd::defs::AutoEvent;
 use crate::buffer::{BFA_KEEP_UNDO, KEYMAP_INIT};
 use crate::ex_cmds::say;
-use crate::ex_cmds2::{CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT, CCGD_MULTWIN};
+use crate::ex_cmds2::CheckFlags;
 use crate::fileio::{READ_KEEP_UNDO, READ_NOWINENTER, ReadFlags};
 use crate::memline::{Lines, SEA_DIALOG, SEA_QUIT};
 use crate::types::{ColNr, Handle};
@@ -394,18 +394,18 @@ fn may_abandon(args: &EcmdArgs<'_, '_>, state: &Ecmd, other_file: bool) -> Resul
         || (Buf::current().b_nwindows() == 1
             && !flags.has(EcmdFlags::HIDE | EcmdFlags::ADDBUF | EcmdFlags::ALTBUF));
     // What "may we abandon this buffer" should take into account.
-    let mut ccgd = 0;
+    let mut ccgd = CheckFlags::NONE;
     if p_awa() {
-        ccgd |= CCGD_AW;
+        ccgd |= CheckFlags::AUTOWRITE;
     }
     if !other_file {
-        ccgd |= CCGD_MULTWIN;
+        ccgd |= CheckFlags::MULTWIN;
     }
     if flags.has(EcmdFlags::FORCEIT) {
-        ccgd |= CCGD_FORCEIT;
+        ccgd |= CheckFlags::FORCEIT;
     }
     if args.excmd.is_some() {
-        ccgd |= CCGD_EXCMD;
+        ccgd |= CheckFlags::EXCMD;
     }
     if must_ask && check_changed(Buf::current(), ccgd) {
         if args.fnum.is_none() && other_file && args.ffname.is_some() {

@@ -5,7 +5,7 @@
 //! separator, the winbar, the sign or fold column or the tabline, scrolls the
 //! window when a drag has left it, and moves the cursor to the character under
 //! the pointer -- with `'virtualedit'`, folds, `'conceal'` and multibyte
-//! widths all taken into account.  Its answer is the `IN_*`/`CURSOR_MOVED`
+//! widths all taken into account.  Its answer is the [`MouseHit`]
 //! bitmask the caller branches on.
 //!
 //! The stages are [`classify`] (what the click landed on, recorded in the
@@ -55,49 +55,49 @@ static DID_DRAG: GlobalCell<c_int> = GlobalCell::new(0);
 
 /// Move the cursor to the specified row and column on the screen.
 /// Change current window if necessary. Returns an integer with the
-/// `CURSOR_MOVED` bit set if the cursor has moved or unset otherwise.
+/// `MouseHit::MOVED` bit set if the cursor has moved or unset otherwise.
 ///
-/// The `MOUSE_FOLD_CLOSE` bit is set when clicked on the '-' in a fold column.
-/// The `MOUSE_FOLD_OPEN` bit is set when clicked on the '+' in a fold column.
+/// The `MouseHit::FOLD_CLOSE` bit is set when clicked on the '-' in a fold column.
+/// The `MouseHit::FOLD_OPEN` bit is set when clicked on the '+' in a fold column.
 ///
-/// If flags has `MOUSE_FOCUS`, then the current window will not be changed, and
+/// If flags has `MouseJump::FOCUS`, then the current window will not be changed, and
 /// if the mouse is outside the window then the text will scroll, or if the
 /// mouse was previously on a status line, then the status line may be dragged.
 ///
-/// If flags has `MOUSE_MAY_VIS`, then Visual mode will be started before the
+/// If flags has `MouseJump::MAY_VIS`, then Visual mode will be started before the
 /// cursor is moved unless the cursor was on a status line or window bar.
-/// This function returns one of `IN_UNKNOWN`, `IN_BUFFER`, `IN_STATUS_LINE` or
-/// `IN_SEP_LINE` depending on where the cursor was clicked.
+/// This function returns one of `MouseHit::NONE`, `MouseHit::BUFFER`, `MouseHit::STATUS_LINE` or
+/// `MouseHit::SEP_LINE` depending on where the cursor was clicked.
 ///
-/// If flags has `MOUSE_MAY_STOP_VIS`, then Visual mode will be stopped, unless
+/// If flags has `MouseJump::MAY_STOP_VIS`, then Visual mode will be stopped, unless
 /// the mouse is on the status line or window bar of the same window.
 ///
-/// If flags has `MOUSE_DID_MOVE`, nothing is done if the mouse didn't move
+/// If flags has `MouseJump::DID_MOVE`, nothing is done if the mouse didn't move
 /// since the last call.
 ///
-/// If flags has `MOUSE_SETPOS`, nothing is done, only the current position is
+/// If flags has `MouseJump::SETPOS`, nothing is done, only the current position is
 /// remembered.
 pub(crate) fn jump_to_mouse(
-    mut flags: c_int,
+    mut flags: MouseJump,
     inclusive: Option<&mut bool>,
     which_button: c_int,
-) -> c_int {
-    let keep_focus = flags & MOUSE_FOCUS != 0;
+) -> MouseHit {
+    let keep_focus = flags.has(MouseJump::FOCUS);
 
     MOUSE_PAST_BOTTOM.set(false);
     MOUSE_PAST_EOL.set(false);
 
-    if flags & MOUSE_RELEASED != 0 {
+    if flags.has(MouseJump::RELEASED) {
         // On button release we may change window focus if positioned on a
         // status line and no dragging happened.
         if DRAGWIN.get().is_some() && DID_DRAG.get() == 0 {
-            flags &= !(MOUSE_FOCUS | MOUSE_DID_MOVE);
+            flags -= MouseJump::FOCUS | MouseJump::DID_MOVE;
         }
         DRAGWIN.set(None);
         DID_DRAG.set(0);
     }
 
-    if flags & MOUSE_DID_MOVE != 0
+    if flags.has(MouseJump::DID_MOVE)
         && PREV_ROW.get() == MOUSE_ROW.get()
         && PREV_COL.get() == MOUSE_COL.get()
     {
@@ -107,19 +107,19 @@ pub(crate) fn jump_to_mouse(
     PREV_ROW.set(MOUSE_ROW.get());
     PREV_COL.set(MOUSE_COL.get());
 
-    if flags & MOUSE_SETPOS != 0 {
+    if flags.has(MouseJump::SETPOS) {
         return no_move(flags);
     }
 
     let mut pos = MousePos::current();
     if pos.row < 0 || pos.col < 0 {
-        return IN_UNKNOWN; // check if it makes sense
+        return MouseHit::NONE; // check if it makes sense
     }
 
     // Find the window the row is in and adjust the position to be relative to
     // the top-left of the window inner area.
     let Some(win) = find_win_inner(&mut pos) else {
-        return IN_UNKNOWN;
+        return MouseHit::NONE;
     };
     let below_window = classify(pos, win);
 
@@ -155,25 +155,25 @@ pub(crate) fn jump_to_mouse(
 
 /// The `retnomove` arm: the pointer has not moved (or the caller only wanted
 /// the position remembered), so answer from what the last event recorded.
-fn no_move(flags: c_int) -> c_int {
+fn no_move(flags: MouseJump) -> MouseHit {
     // Before moving the cursor for a left click which is NOT in a status
     // line, stop Visual mode.
     if STATUS_LINE_OFFSET.get() != 0 {
-        return IN_STATUS_LINE;
+        return MouseHit::STATUS_LINE;
     }
     if SEP_LINE_OFFSET.get() != 0 {
-        return IN_SEP_LINE;
+        return MouseHit::SEP_LINE;
     }
     if ON_WINBAR.get() {
-        return IN_OTHER_WIN | MOUSE_WINBAR;
+        return MouseHit::OTHER_WIN | MouseHit::WINBAR;
     }
     if ON_STATUSCOL.get() {
-        return IN_OTHER_WIN | MOUSE_STATUSCOL;
+        return MouseHit::OTHER_WIN | MouseHit::STATUSCOL;
     }
-    if flags & MOUSE_MAY_STOP_VIS != 0 {
+    if flags.has(MouseJump::MAY_STOP_VIS) {
         stop_visual();
     }
-    IN_BUFFER
+    MouseHit::BUFFER
 }
 
 /// Leave Visual mode and delete the inversion.
@@ -244,13 +244,13 @@ fn in_statuscolumn(pos: MousePos, win: Win) -> bool {
 fn enter_window(
     pos: &mut MousePos,
     win: Win,
-    flags: c_int,
+    flags: MouseJump,
     below_window: bool,
     old_curwin: Win,
     resolved: &mut Option<MouseResolved>,
-) -> Option<c_int> {
+) -> Option<MouseHit> {
     if ON_WINBAR.get() {
-        return Some(IN_OTHER_WIN | MOUSE_WINBAR);
+        return Some(MouseHit::OTHER_WIN | MouseHit::WINBAR);
     }
     if ON_STATUSCOL.get() {
         return None; // straight on to the fold click
@@ -298,7 +298,7 @@ fn enter_window(
             || (STATUS_LINE_OFFSET.get() == 0
                 && SEP_LINE_OFFSET.get() == 0
                 && past_columns
-                && flags & MOUSE_MAY_STOP_VIS != 0));
+                && flags.has(MouseJump::MAY_STOP_VIS)));
     if STATUS_LINE_OFFSET.get() == 0 && SEP_LINE_OFFSET.get() == 0 {
         let click = mouse_resolve(win, pos.row, pos.col);
         MOUSE_PAST_BOTTOM.set(click.past_bottom);
@@ -309,9 +309,9 @@ fn enter_window(
     }
 
     // Only change window focus when not clicking on or dragging the status
-    // line.  Do change focus when releasing the mouse button (MOUSE_FOCUS was
+    // line.  Do change focus when releasing the mouse button (MouseJump::FOCUS was
     // set above if we dragged first).
-    if DRAGWIN.get().is_none() || flags & MOUSE_RELEASED != 0 {
+    if DRAGWIN.get().is_none() || flags.has(MouseJump::RELEASED) {
         win.enter(); // can make `win` invalid!
     }
 
@@ -321,24 +321,20 @@ fn enter_window(
         set_mouse_topline(curwin_now);
     }
     // Don't use start_arrow() if we're in the same window.
-    let moved = if curwin_now == old_curwin {
-        0
-    } else {
-        CURSOR_MOVED
-    };
+    let moved = MouseHit::MOVED.when(curwin_now != old_curwin);
     if STATUS_LINE_OFFSET.get() != 0 {
         // In (or below) status line
-        return Some(IN_STATUS_LINE | moved);
+        return Some(MouseHit::STATUS_LINE | moved);
     }
     if SEP_LINE_OFFSET.get() != 0 {
-        return Some(IN_SEP_LINE | moved);
+        return Some(MouseHit::SEP_LINE | moved);
     }
     None
 }
 
 /// The path a drag or a release takes, and a right click: the caller keeps its
 /// window, so the event either resizes a window or scrolls the current one.
-fn drag_or_extend(pos: &mut MousePos, flags: c_int, which_button: c_int) -> Option<c_int> {
+fn drag_or_extend(pos: &mut MousePos, flags: MouseJump, which_button: c_int) -> Option<MouseHit> {
     if STATUS_LINE_OFFSET.get() != 0 {
         // The window may have closed since the press: a drag of nothing.
         if which_button == MOUSE_LEFT
@@ -349,7 +345,7 @@ fn drag_or_extend(pos: &mut MousePos, flags: c_int, which_button: c_int) -> Opti
             win.drag_status_line(count);
             DID_DRAG.set(DID_DRAG.get() | count);
         }
-        return Some(IN_STATUS_LINE); // Cursor didn't move
+        return Some(MouseHit::STATUS_LINE); // Cursor didn't move
     }
     if SEP_LINE_OFFSET.get() != 0 && which_button == MOUSE_LEFT {
         if let Some(win) = DRAGWIN.get().and_then(WinId::get) {
@@ -358,22 +354,22 @@ fn drag_or_extend(pos: &mut MousePos, flags: c_int, which_button: c_int) -> Opti
             win.drag_sep_line(count);
             DID_DRAG.set(DID_DRAG.get() | count);
         }
-        return Some(IN_SEP_LINE); // Cursor didn't move
+        return Some(MouseHit::SEP_LINE); // Cursor didn't move
     }
     if ON_STATUS_LINE.get() && which_button == MOUSE_RIGHT {
-        return Some(IN_STATUS_LINE);
+        return Some(MouseHit::STATUS_LINE);
     }
     if ON_WINBAR.get() && which_button == MOUSE_RIGHT {
         // After a click on the window bar don't start Visual mode.
-        return Some(IN_OTHER_WIN | MOUSE_WINBAR);
+        return Some(MouseHit::OTHER_WIN | MouseHit::WINBAR);
     }
     if ON_STATUSCOL.get() && which_button == MOUSE_RIGHT {
         // After a click on the status column don't start Visual mode.
-        return Some(IN_OTHER_WIN | MOUSE_STATUSCOL);
+        return Some(MouseHit::OTHER_WIN | MouseHit::STATUSCOL);
     }
 
     // Before moving the cursor for a left click, stop Visual mode.
-    if flags & MOUSE_MAY_STOP_VIS != 0 {
+    if flags.has(MouseJump::MAY_STOP_VIS) {
         stop_visual();
     }
 
@@ -482,12 +478,12 @@ fn scroll_forward(win: Win, row: c_int) {
 /// position and put the cursor there.
 fn move_cursor_there(
     pos: MousePos,
-    flags: c_int,
+    flags: MouseJump,
     inclusive: Option<&mut bool>,
     old_curwin: Win,
     old_cursor: Pos,
     resolved: Option<MouseResolved>,
-) -> c_int {
+) -> MouseHit {
     let win = Win::current();
     // Compute the position in the buffer line from the position on the
     // screen, unless it was resolved before entering the window and the
@@ -505,7 +501,7 @@ fn move_cursor_there(
     win.cursor().set_lnum(click.lnum);
 
     // Start Visual mode before coladvance(), for when 'sel' != "old"
-    if flags & MOUSE_MAY_VIS != 0 && !visual_active() {
+    if flags.has(MouseJump::MAY_VIS) && !visual_active() {
         set_visual_anchor(old_cursor);
         set_visual_active(true);
         VISUAL_RESELECT.set(1);
@@ -530,17 +526,17 @@ fn move_cursor_there(
         MOUSE_PAST_EOL.set(true);
     }
 
-    let mut count = if ON_STATUSCOL.get() {
-        IN_OTHER_WIN | MOUSE_STATUSCOL
+    let mut hit = if ON_STATUSCOL.get() {
+        MouseHit::OTHER_WIN | MouseHit::STATUSCOL
     } else {
-        IN_BUFFER
+        MouseHit::BUFFER
     };
     if win != old_curwin
         || win.cursor().lnum() != old_cursor.lnum
         || win.cursor().col() != old_cursor.col
     {
-        count |= CURSOR_MOVED; // Cursor has moved
+        hit |= MouseHit::MOVED; // Cursor has moved
     }
 
-    count | mouse_fold_flags
+    hit | mouse_fold_flags
 }

@@ -116,11 +116,7 @@ pub(crate) fn do_mouse(
 
     // Flags for jump_to_mouse(); when dragging or button-up stay in the same
     // window.
-    let mut jump_flags = if is_click {
-        0
-    } else {
-        MOUSE_FOCUS | MOUSE_DID_MOVE
-    };
+    let mut jump_flags = (MouseJump::FOCUS | MouseJump::DID_MOVE).when(!is_click);
     let old_curwin = Win::current();
 
     // Only when initialized.
@@ -135,7 +131,7 @@ pub(crate) fn do_mouse(
     // a no-op in Insert mode.
     if is_click && MOD_MASK.get().has(ModMask::CTRL) && which_button == MOUSE_LEFT {
         let mut pos = Pos::NOWHERE;
-        if let (IN_BUFFER, Some(win)) = get_fpos_of_mouse_any(&mut pos)
+        if let (MouseHit::BUFFER, Some(win)) = get_fpos_of_mouse_any(&mut pos)
             && !buf_is_quickfix(Some(win.buffer()))
         {
             GOT_CLICK.set(false); // ignore drag&release now
@@ -170,7 +166,7 @@ pub(crate) fn do_mouse(
 
     // When releasing the button let jump_to_mouse() know.
     if !is_click && !is_drag {
-        jump_flags |= MOUSE_RELEASED;
+        jump_flags |= MouseJump::RELEASED;
     }
 
     // JUMP!
@@ -179,11 +175,12 @@ pub(crate) fn do_mouse(
 
     // Even though we gate *_VIS flags above, we want to make sure the cursor
     // doesn't move in visual mode unless it is set as a mouse option.
+    let mut hit = MouseHit::NONE;
     if !visual_active() || mouse_can_visual {
         // Through a copy, put back after the jump: the jump can run
         // autocommands, which may read the pending operator.
         let mut inclusive = op.map(|op| op.inclusive());
-        jump_flags = jump_to_mouse(jump_flags, inclusive.as_mut(), which_button);
+        hit = jump_to_mouse(jump_flags, inclusive.as_mut(), which_button);
         if let (Some(op), Some(inclusive)) = (op, inclusive) {
             op.edit().inclusive = inclusive;
         }
@@ -191,14 +188,14 @@ pub(crate) fn do_mouse(
 
     if MOD_MASK.get().is_empty()
         && !is_drag
-        && jump_flags & (MOUSE_FOLD_CLOSE | MOUSE_FOLD_OPEN) != 0
+        && hit.has(MouseHit::FOLD_CLOSE | MouseHit::FOLD_OPEN)
         && which_button == MOUSE_LEFT
     {
-        fold_click(Win::current(), jump_flags, old_curwin, save_cursor);
+        fold_click(Win::current(), hit, old_curwin, save_cursor);
     }
 
-    let moved = jump_flags & CURSOR_MOVED != 0;
-    let landed = Landed::of(jump_flags);
+    let moved = hit.has(MouseHit::MOVED);
+    let landed = Landed::of(hit);
 
     if (landed.winbar || landed.status_line || landed.statuscol) && is_click {
         click_definition(landed, which_button, m_pos_flag, m_pos);
@@ -258,17 +255,20 @@ pub(crate) fn do_mouse(
 /// `Break` with [`do_mouse`]'s answer when the event was the menu's;
 /// otherwise where the mouse is (`get_fpos_of_mouse`'s flag and position,
 /// zero when 'mousemodel' is not a popup one).
-fn popup_translation(which_button: &mut c_int, is_click: bool) -> ControlFlow<bool, (c_int, Pos)> {
+fn popup_translation(
+    which_button: &mut c_int,
+    is_click: bool,
+) -> ControlFlow<bool, (MouseHit, Pos)> {
     let mut m_pos = Pos {
         lnum: LineNr::ZERO,
         col: ColNr::ZERO,
         coladd: 0,
     };
     if !mouse_model_popup() {
-        return ControlFlow::Continue((0, m_pos));
+        return ControlFlow::Continue((MouseHit::NONE, m_pos));
     }
     let m_pos_flag = get_fpos_of_mouse(&mut m_pos);
-    let over_text = m_pos_flag & (IN_STATUS_LINE | MOUSE_WINBAR | MOUSE_STATUSCOL) == 0;
+    let over_text = !m_pos_flag.has(MouseHit::STATUS_LINE | MouseHit::WINBAR | MouseHit::STATUSCOL);
     if over_text
         && *which_button == MOUSE_RIGHT
         && !MOD_MASK.get().has(ModMask::SHIFT | ModMask::CTRL)
@@ -278,7 +278,7 @@ fn popup_translation(which_button: &mut c_int, is_click: bool) -> ControlFlow<bo
             // menu on the button down event.
             return ControlFlow::Break(false);
         }
-        return ControlFlow::Break(do_popup(*which_button, m_pos_flag, m_pos) & CURSOR_MOVED != 0);
+        return ControlFlow::Break(do_popup(*which_button, m_pos_flag, m_pos).has(MouseHit::MOVED));
     }
     // Only do this translation when mouse is over the buffer text.
     if over_text && *which_button == MOUSE_LEFT && MOD_MASK.get().has(ModMask::SHIFT | ModMask::ALT)
@@ -291,8 +291,8 @@ fn popup_translation(which_button: &mut c_int, is_click: bool) -> ControlFlow<bo
 
 /// Open or close the fold the click landed on, keeping the cursor where it
 /// was when the click stayed in the same window.
-fn fold_click(win: Win, jump_flags: c_int, old_curwin: Win, save_cursor: Pos) {
-    let fold: fn(Pos, c_int) = if jump_flags & MOUSE_FOLD_OPEN != 0 {
+fn fold_click(win: Win, hit: MouseHit, old_curwin: Win, save_cursor: Pos) {
+    let fold: fn(Pos, c_int) = if hit.has(MouseHit::FOLD_OPEN) {
         open_fold
     } else {
         close_fold
@@ -578,7 +578,7 @@ fn tab_line_click(
 /// A click on a window bar, status line or status column: run the `%@Func@`
 /// handler recorded for the column, or open the popup menu where a status
 /// column has none.
-fn click_definition(landed: Landed, which_button: c_int, m_pos_flag: c_int, m_pos: Pos) {
+fn click_definition(landed: Landed, which_button: c_int, m_pos_flag: MouseHit, m_pos: Pos) {
     let mut pos = MousePos::current();
     let Some(mut win) = find_win_inner(&mut pos) else {
         return;

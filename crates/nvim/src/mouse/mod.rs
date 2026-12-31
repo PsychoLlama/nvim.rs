@@ -13,7 +13,7 @@
 //! | [`find`] | which window, line and column a screen position names |
 //! | [`visual`] | what a click does to the Visual selection |
 //!
-//! What stays here is the flag alphabet the six share (`MOUSE_*`, `IN_*`,
+//! What stays here is the flag alphabet the six share ([`MouseHit`], [`MouseJump`],
 //! `MOD_MASK_*`), the word-boundary helpers a double click uses, the tab-page
 //! click actions, `setmouse()`, `getmousepos()` and the "longest line" scan
 //! `'mousescroll'` needs -- plus the [`Win`] and [`ClickDefs`] wrappers, which
@@ -81,26 +81,48 @@ pub(crate) use self::visual::*;
 // ---------------------------------------------------------------------------
 // The flag alphabet
 
-/// Where a click landed, as [`jump_to_mouse`] and `get_fpos_of_mouse()` report
-/// it: one `IN_*` value, plus the `MOUSE_*`/`CURSOR_MOVED` bits above them.
-pub(crate) const IN_UNKNOWN: c_int = 0;
-pub(crate) const IN_BUFFER: c_int = 1;
-pub(crate) const IN_STATUS_LINE: c_int = 2;
-pub(crate) const IN_SEP_LINE: c_int = 4;
-pub(crate) const IN_OTHER_WIN: c_int = 8;
-pub(crate) const CURSOR_MOVED: c_int = 256;
-pub(crate) const MOUSE_FOLD_CLOSE: c_int = 512;
-pub(crate) const MOUSE_FOLD_OPEN: c_int = 1024;
-pub(crate) const MOUSE_WINBAR: c_int = 2048;
-pub(crate) const MOUSE_STATUSCOL: c_int = 4096;
+crate::flag_set! {
+    /// Where a click landed, as [`jump_to_mouse`] and `get_fpos_of_mouse()` report
+    /// it; [`NONE`](Self::NONE) when it is nowhere they know.
+    pub(crate) struct MouseHit;
 
-/// What [`jump_to_mouse`] is allowed to do about the event.
-pub(crate) const MOUSE_FOCUS: c_int = 1;
-pub(crate) const MOUSE_MAY_VIS: c_int = 2;
-pub(crate) const MOUSE_DID_MOVE: c_int = 4;
-pub(crate) const MOUSE_SETPOS: c_int = 8;
-pub(crate) const MOUSE_MAY_STOP_VIS: c_int = 16;
-pub(crate) const MOUSE_RELEASED: c_int = 32;
+    /// In the text of a buffer.
+    const BUFFER = 1;
+    /// On, or below, a status line.
+    const STATUS_LINE = 2;
+    /// On a vertical separator.
+    const SEP_LINE = 4;
+    /// In another part of a window, which another bit names.
+    const OTHER_WIN = 8;
+    /// The cursor moved.
+    const MOVED = 256;
+    /// On the `-` in the fold column.
+    const FOLD_CLOSE = 512;
+    /// On the `+` in the fold column.
+    const FOLD_OPEN = 1024;
+    /// On the window bar.
+    const WINBAR = 2048;
+    /// In the 'statuscolumn'.
+    const STATUSCOL = 4096;
+}
+
+crate::flag_set! {
+    /// What [`jump_to_mouse`] may do about the event.
+    pub(crate) struct MouseJump;
+
+    /// Stay in the current window.
+    const FOCUS = 1;
+    /// Start Visual mode before the cursor moves.
+    const MAY_VIS = 2;
+    /// Do nothing unless the mouse moved.
+    const DID_MOVE = 4;
+    /// Only record the mouse position.
+    const SETPOS = 8;
+    /// Stop Visual mode, unless the click is on a status line.
+    const MAY_STOP_VIS = 16;
+    /// The button was released.
+    const RELEASED = 32;
+}
 
 /// Which button the event carries, as [`mouse_button`](crate::keycodes::mouse_button)
 /// decodes it from the key.
@@ -126,14 +148,14 @@ pub(crate) struct Landed {
 }
 
 impl Landed {
-    pub(crate) fn of(jump_flags: c_int) -> Self {
-        let status_line = jump_flags & IN_STATUS_LINE != 0;
+    pub(crate) fn of(hit: MouseHit) -> Self {
+        let status_line = hit.has(MouseHit::STATUS_LINE);
         Self {
-            winbar: jump_flags & MOUSE_WINBAR != 0,
-            statuscol: jump_flags & MOUSE_STATUSCOL != 0,
+            winbar: hit.has(MouseHit::WINBAR),
+            statuscol: hit.has(MouseHit::STATUSCOL),
             status_line,
             global_status_line: status_line && mouse_in_global_stl(),
-            sep_line: jump_flags & IN_SEP_LINE != 0,
+            sep_line: hit.has(MouseHit::SEP_LINE),
         }
     }
 }
@@ -497,12 +519,12 @@ fn do_mousescroll_horiz(win: Win, leftcol: ColNr) -> bool {
 /// `vcols[]` is only meaningful after the window was redrawn -- mainly matters
 /// for tests, a user would not click before redrawing -- so the answer is
 /// `None` whenever the click is not on a drawn cell of `win`.
-fn mouse_check_grid(win: Win) -> (Option<ColNr>, c_int) {
+fn mouse_check_grid(win: Win) -> (Option<ColNr>, MouseHit) {
     let mut pos = MousePos::current();
     // XXX: this doesn't change `pos.grid` if it is 1, even with multigrid.
     match find_win_inner(&mut pos) {
         Some(found) if found == win && win.w_redr_type() == 0 => {}
-        _ => return (None, 0),
+        _ => return (None, MouseHit::NONE),
     }
 
     let (mut start_row, mut start_col) = (0, 0);
@@ -511,7 +533,7 @@ fn mouse_check_grid(win: Win) -> (Option<ColNr>, c_int) {
     let (row, col) = (pos.row + start_row, pos.col + start_col);
     if handle != Handle::new(pos.grid) || !drawn || row < 0 || row >= rows || col < 0 || col >= cols
     {
-        return (None, 0);
+        return (None, MouseHit::NONE);
     }
     let vcol = gp.vcol(row, col);
     // Use the virtual column from vcols[], it is accurate also after
@@ -519,9 +541,9 @@ fn mouse_check_grid(win: Win) -> (Option<ColNr>, c_int) {
     const FOLD_OPEN: ColNr = ColNr::new(-2);
     const FOLD_CLOSE: ColNr = ColNr::new(-3);
     let flags = match vcol {
-        FOLD_OPEN => MOUSE_FOLD_OPEN,
-        FOLD_CLOSE => MOUSE_FOLD_CLOSE,
-        _ => 0,
+        FOLD_OPEN => MouseHit::FOLD_OPEN,
+        FOLD_CLOSE => MouseHit::FOLD_CLOSE,
+        _ => MouseHit::NONE,
     };
     ((vcol >= ColNr::ZERO).then_some(vcol), flags)
 }
@@ -535,7 +557,7 @@ pub(crate) struct MouseResolved {
     /// The raw virtual column.
     pub(crate) vcol: ColNr,
     /// The fold flags the drawn cell carries.
-    pub(crate) fold_flags: c_int,
+    pub(crate) fold_flags: MouseHit,
     /// The click is below the last line.
     pub(crate) past_bottom: bool,
 }

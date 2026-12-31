@@ -21,7 +21,6 @@
 
 #![forbid(unsafe_code)]
 
-use super::flag::{CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT};
 use super::{buffers, check_changed};
 use crate::arglist::{do_argfile, editing_arg_idx, wargcount};
 use crate::autocmd::defs::AutoEvent;
@@ -29,6 +28,7 @@ use crate::autocmd::{au_event_disable, au_event_restore, fire_autocmds_for};
 use crate::buffer::DOBUF_FIRST;
 use crate::buffer::{BufFlags, buf_hide, goto_buffer};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
+use crate::ex_cmds2::CheckFlags;
 use crate::ex_docmd::state::LISTCMD_BUSY;
 use crate::ex_docmd::{DoCmdOpts, do_cmdline};
 use crate::guard::Suppress;
@@ -117,7 +117,7 @@ pub(crate) fn ex_listdo(excmd: &mut ExArg) {
         || buf_hide(Buf::current())
         || !check_changed(
             Buf::current(),
-            CCGD_AW | if forceit { CCGD_FORCEIT } else { 0 } | CCGD_EXCMD,
+            CheckFlags::AUTOWRITE | CheckFlags::FORCEIT.when(forceit) | CheckFlags::EXCMD,
         );
     if may_run {
         listdo_walk(excmd, list);

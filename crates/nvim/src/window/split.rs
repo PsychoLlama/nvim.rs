@@ -222,12 +222,8 @@ pub(crate) fn win_split_ins(
         }
     }
     if !flags.has(SplitFlags::NOENTER) {
-        let new_flags = if new_wp.is_none() {
-            WEE_TRIGGER_NEW_AUTOCMDS
-        } else {
-            0
-        };
-        let enter = WEE_TRIGGER_ENTER_AUTOCMDS | WEE_TRIGGER_LEAVE_AUTOCMDS;
+        let new_flags = EnterFlags::TRIGGER_NEW_AUTOCMDS.when(new_wp.is_none());
+        let enter = EnterFlags::TRIGGER_ENTER_AUTOCMDS | EnterFlags::TRIGGER_LEAVE_AUTOCMDS;
         // This fires WinNew/WinEnter/WinLeave, after which nothing derived
         // from `wp` is read.
         enter_ext(wp, new_flags | enter);

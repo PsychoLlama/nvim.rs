@@ -63,15 +63,15 @@ pub(crate) fn call_click_def_func(click_defs: ClickDefs, col: c_int, which_butto
 
 /// Translate window coordinates to a buffer position without any side effects.
 ///
-/// Returns `IN_BUFFER` and sets `mpos` (zero-based column) when in the
+/// Returns `MouseHit::BUFFER` and sets `mpos` (zero-based column) when in the
 /// current window's buffer text.
-pub(crate) fn get_fpos_of_mouse(mpos: &mut Pos) -> c_int {
+pub(crate) fn get_fpos_of_mouse(mpos: &mut Pos) -> MouseHit {
     fpos_of_mouse(mpos, false).0
 }
 
 /// [`get_fpos_of_mouse`] over any window, not just the current one; also
 /// answers the window the mouse is over.
-pub(crate) fn get_fpos_of_mouse_any(mpos: &mut Pos) -> (c_int, Option<Win>) {
+pub(crate) fn get_fpos_of_mouse_any(mpos: &mut Pos) -> (MouseHit, Option<Win>) {
     fpos_of_mouse(mpos, true)
 }
 
@@ -84,15 +84,15 @@ pub(crate) fn mouse_in_global_stl() -> bool {
         && row >= below_screen - OptInt::from(global_stl_height())
 }
 
-fn fpos_of_mouse(mpos: &mut Pos, any_window: bool) -> (c_int, Option<Win>) {
+fn fpos_of_mouse(mpos: &mut Pos, any_window: bool) -> (MouseHit, Option<Win>) {
     let mut pos = MousePos::current();
     if pos.row < 0 || pos.col < 0 {
-        return (IN_UNKNOWN, None); // check if it makes sense
+        return (MouseHit::NONE, None); // check if it makes sense
     }
 
     // Find the window where the row is in.
     let Some(win) = find_win_inner(&mut pos) else {
-        return (IN_UNKNOWN, None);
+        return (MouseHit::NONE, None);
     };
     let (winrow, wincol) = (pos.row, pos.col);
     // Columns outside the view are the vertical separator or a float border.
@@ -109,42 +109,37 @@ fn fpos_of_mouse(mpos: &mut Pos, any_window: bool) -> (c_int, Option<Win>) {
         && !win.statuscolumn_empty()
         && win.in_statuscolumn(wincol)
     {
-        MOUSE_STATUSCOL
+        MouseHit::STATUSCOL
     } else if winrow >= win.w_view_height() + win.w_status_height() {
         // Below the window (winpos and height may change in win_enter()!);
         // the global status line spans the whole screen.
         if mouse_in_global_stl() {
-            IN_STATUS_LINE
+            MouseHit::STATUS_LINE
         } else {
-            IN_UNKNOWN
+            MouseHit::NONE
         }
     } else if winrow >= win.w_view_height() {
-        IN_STATUS_LINE // In window status line
+        MouseHit::STATUS_LINE // In window status line
     } else if in_view_col && winrow < 0 && winrow + win.w_winbar_height() >= 0 {
-        MOUSE_WINBAR // In winbar
+        MouseHit::WINBAR // In winbar
     } else if wincol >= win.w_view_width() {
-        IN_SEP_LINE // In vertical separator line
+        MouseHit::SEP_LINE // In vertical separator line
     } else if (!any_window && !win.is_current()) || below_buffer {
-        IN_UNKNOWN
+        MouseHit::NONE
     } else {
         (mpos.col, mpos.coladd) = vcol_to_col(win, mpos.lnum, ColNr::new(pos.col));
-        IN_BUFFER
+        MouseHit::BUFFER
     };
     (flag, Some(win))
 }
 
 /// Show the `'mousemodel'` popup menu, having first moved the cursor there if
 /// the model asks for it and the click landed outside the selection.
-pub(crate) fn do_popup(which_button: c_int, m_pos_flag: c_int, m_pos: Pos) -> c_int {
+pub(crate) fn do_popup(which_button: c_int, m_pos_flag: MouseHit, m_pos: Pos) -> MouseHit {
     // First set the cursor position before showing the popup menu.
-    let mut jump_flags = if mouse_model_popup_setpos() && leaves_selection(m_pos_flag, m_pos) {
-        MOUSE_MAY_STOP_VIS
-    } else {
-        0
-    };
-
-    if jump_flags != 0 {
-        jump_flags = jump_to_mouse(jump_flags, None, which_button);
+    let mut hit = MouseHit::NONE;
+    if mouse_model_popup_setpos() && leaves_selection(m_pos_flag, m_pos) {
+        hit = jump_to_mouse(MouseJump::MAY_STOP_VIS, None, which_button);
         let redraw = if visual_active() {
             UPD_INVERTED
         } else {
@@ -158,18 +153,18 @@ pub(crate) fn do_popup(which_button: c_int, m_pos_flag: c_int, m_pos: Pos) -> c_
 
     show_popupmenu();
     GOT_CLICK.set(false); // ignore release events
-    jump_flags
+    hit
 }
 
 /// Whether the click at `m_pos` is outside the Visual selection or the current
 /// window, so that showing the popup menu should end Visual mode.
 ///
 /// Upstream notes that this "might have false negative here".
-fn leaves_selection(m_pos_flag: c_int, mut m_pos: Pos) -> bool {
+fn leaves_selection(m_pos_flag: MouseHit, mut m_pos: Pos) -> bool {
     if !visual_active() {
         return true;
     }
-    if m_pos_flag != IN_BUFFER {
+    if m_pos_flag != MouseHit::BUFFER {
         return true;
     }
 

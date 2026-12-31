@@ -17,9 +17,7 @@ use crate::buffer::DOBUF_DEL;
 use crate::buffer::DOBUF_UNLOAD;
 use crate::buffer::DOBUF_WIPE;
 use crate::buffer::buf_hide;
-use crate::ex_cmds2::CCGD_AW;
-use crate::ex_cmds2::CCGD_EXCMD;
-use crate::ex_cmds2::CCGD_FORCEIT;
+use crate::ex_cmds2::CheckFlags;
 use crate::ex_cmds2::check_changed_any;
 use crate::ex_docmd::check_more;
 use crate::ex_docmd::not_exiting;
@@ -176,9 +174,9 @@ pub(crate) fn ex_quit(excmd: &mut ExArg) {
     if !buf_hide(wp.buffer())
         && check_changed(
             wp.buffer(),
-            (if p_awa() { CCGD_AW } else { 0 })
-                | (if excmd.forceit { CCGD_FORCEIT } else { 0 })
-                | CCGD_EXCMD,
+            CheckFlags::AUTOWRITE.when(p_awa())
+                | CheckFlags::FORCEIT.when(excmd.forceit)
+                | CheckFlags::EXCMD,
         )
         || check_more(excmd.forceit).is_err()
         || only_one_window() && check_changed_any(excmd.forceit, true)

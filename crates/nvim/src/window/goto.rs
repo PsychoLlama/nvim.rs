@@ -249,17 +249,17 @@ fn neighbor(
 /// Autocommands may close it immediately, so the caller must re-check it with
 /// [`valid_win`].
 pub fn win_enter(window: Win, undo_sync: bool) {
-    let sync = if undo_sync { WEE_UNDO_SYNC } else { 0 };
-    let enter = WEE_TRIGGER_ENTER_AUTOCMDS;
-    enter_ext(window, sync | enter | WEE_TRIGGER_LEAVE_AUTOCMDS);
+    let sync = EnterFlags::UNDO_SYNC.when(undo_sync);
+    let enter = EnterFlags::TRIGGER_ENTER_AUTOCMDS;
+    enter_ext(window, sync | enter | EnterFlags::TRIGGER_LEAVE_AUTOCMDS);
 }
 
 /// Make `window` the current window, `flags` saying which autocommands to fire.
 ///
-/// `WEE_CURWIN_INVALID` means `curwin` has just been closed and must not be
+/// `EnterFlags::CURWIN_INVALID` means `curwin` has just been closed and must not be
 /// read.
-pub(crate) fn enter_ext(window: Win, flags: c_int) {
-    let curwin_invalid = flags & WEE_CURWIN_INVALID != 0;
+pub(crate) fn enter_ext(window: Win, flags: EnterFlags) {
+    let curwin_invalid = flags.has(EnterFlags::CURWIN_INVALID);
     if window.is_current() && !curwin_invalid {
         return; // nothing to do
     }
@@ -267,7 +267,7 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
     if !curwin_invalid {
         leave_window(Win::current());
     }
-    if !curwin_invalid && flags & WEE_TRIGGER_LEAVE_AUTOCMDS != 0 {
+    if !curwin_invalid && flags.has(EnterFlags::TRIGGER_LEAVE_AUTOCMDS) {
         // Be careful: if autocommands delete the window, return now.
         if !window.w_buffer().is_current() {
             fire(AutoEvent::BufLeave, Buf::current());
@@ -287,7 +287,7 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
     }
 
     // sync undo before leaving the current buffer
-    if flags & WEE_UNDO_SYNC != 0 && !window.w_buffer().is_current() {
+    if flags.has(EnterFlags::UNDO_SYNC) && !window.w_buffer().is_current() {
         u_sync(false);
     }
     // Might need to scroll the old window before switching, e.g. when the
@@ -323,10 +323,10 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
     entering_window(Win::current());
 
     // Careful: autocommands may close the window and make `window` invalid.
-    if flags & WEE_TRIGGER_NEW_AUTOCMDS != 0 {
+    if flags.has(EnterFlags::TRIGGER_NEW_AUTOCMDS) {
         fire(AutoEvent::WinNew, Buf::current());
     }
-    if flags & WEE_TRIGGER_ENTER_AUTOCMDS != 0 {
+    if flags.has(EnterFlags::TRIGGER_ENTER_AUTOCMDS) {
         fire(AutoEvent::WinEnter, Buf::current());
         if other_buffer {
             fire(AutoEvent::BufEnter, Buf::current());

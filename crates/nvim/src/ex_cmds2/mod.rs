@@ -83,20 +83,23 @@ use core::ffi::{CStr, c_int};
 use i18n::gettext;
 
 use crate::buffer::{DOBUF_GOTO, DOBUF_UNLOAD};
-pub(crate) use flag::{CCGD_ALLBUF, CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT, CCGD_MULTWIN};
 
 pub(crate) use listdo::ex_listdo;
 
-/// Constants the transpiler copied in from the headers this module includes.
-mod flag {
-    use super::c_int;
+crate::flag_set! {
+    /// What [`check_changed`] may do about a changed buffer, and how it says no.
+    pub(crate) struct CheckFlags;
 
-    /// `check_changed` flags.
-    pub(crate) const CCGD_AW: c_int = 1;
-    pub(crate) const CCGD_MULTWIN: c_int = 2;
-    pub(crate) const CCGD_FORCEIT: c_int = 4;
-    pub(crate) const CCGD_ALLBUF: c_int = 8;
-    pub(crate) const CCGD_EXCMD: c_int = 16;
+    /// Write the buffer if that is allowed.
+    const AUTOWRITE = 1;
+    /// Check also when several windows show the buffer.
+    const MULTWIN = 2;
+    /// `!` was used: nothing is in the way.
+    const FORCEIT = 4;
+    /// Offer to save all buffers.
+    const ALLBUF = 8;
+    /// An Ex command asks, so the message may suggest `!`.
+    const EXCMD = 16;
 }
 
 // -- List walks -------------------------------------------------------------
@@ -258,22 +261,22 @@ pub(crate) fn autowrite_all() {
 }
 
 /// Whether `buffer` was changed and so cannot be abandoned. `flags` is a set of
-/// the `CCGD_*` values.
-pub(crate) fn check_changed(buffer: Buf, flags: c_int) -> bool {
-    let forceit = flags & CCGD_FORCEIT != 0;
+/// [`CheckFlags`].
+pub(crate) fn check_changed(buffer: Buf, flags: CheckFlags) -> bool {
+    let forceit = flags.has(CheckFlags::FORCEIT);
     let bufref = BufRef::of(buffer);
 
     let blocked = !forceit
         && buf_is_changed(buffer)
-        && (flags & CCGD_MULTWIN != 0 || buffer.b_nwindows() <= 1)
-        && (flags & CCGD_AW == 0 || autowrite(buffer, forceit).is_err());
+        && (flags.has(CheckFlags::MULTWIN) || buffer.b_nwindows() <= 1)
+        && (!flags.has(CheckFlags::AUTOWRITE) || autowrite(buffer, forceit).is_err());
     if !blocked {
         return false;
     }
 
     let confirm = (p_confirm() || cmdmod_has(CmdModFlags::CONFIRM)) && p_write();
     if !confirm {
-        if flags & CCGD_EXCMD != 0 {
+        if flags.has(CheckFlags::EXCMD) {
             no_write_message();
         } else {
             no_write_message_nobang(Buf::current());
@@ -284,7 +287,7 @@ pub(crate) fn check_changed(buffer: Buf, flags: c_int) -> bool {
     // Ask. "Save all" is only offered when more than one buffer would want
     // saving.
     let mut count = 0;
-    if flags & CCGD_ALLBUF != 0 {
+    if flags.has(CheckFlags::ALLBUF) {
         for buf2 in buffers() {
             if buf_is_changed(buf2) && !buf2.read().name.full().is_none() {
                 count += 1;
@@ -436,7 +439,7 @@ pub(crate) fn check_changed_any(hidden: bool, unload: bool) -> bool {
         let bufref = BufRef::of(buf);
         // Try auto-writing the buffer. If that fails but the buffer no
         // longer exists it is not changed, and that is fine.
-        let flags = if p_awa() { CCGD_AW } else { 0 } | CCGD_MULTWIN | CCGD_ALLBUF;
+        let flags = CheckFlags::AUTOWRITE.when(p_awa()) | CheckFlags::MULTWIN | CheckFlags::ALLBUF;
         if check_changed(buf, flags) {
             // Didn't save -- still changed, if it is still there at all.
             found = bufref.get();
@@ -702,7 +705,7 @@ pub(crate) fn ex_drop(excmd: &mut ExArg) {
     let mut split = false;
     if !buf_hide(Buf::current()) {
         let _no_emsg = Suppress::emsg();
-        split = check_changed(Buf::current(), CCGD_AW | CCGD_EXCMD);
+        split = check_changed(Buf::current(), CheckFlags::AUTOWRITE | CheckFlags::EXCMD);
     }
 
     // Fake a ":sfirst" or ":first" to edit the first argument.

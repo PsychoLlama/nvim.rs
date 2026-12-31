@@ -23,7 +23,7 @@
 //! | [`snapshot`] | saving and restoring a layout, and revalidation |
 //!
 //! What stays here is the constant alphabet the sixteen share ([`SplitFlags`],
-//! `FR_*`, `WEE_*`, `SNAP_*`), the layout locks (`window_layout_lock` and the
+//! `FR_*`, [`EnterFlags`], `SNAP_*`), the layout locks (`window_layout_lock` and the
 //! `SPLIT_DISALLOWED`/`CLOSE_DISALLOWED`/`FRAME_LOCKED` counters that back
 //! them), the window-handle lookups every caller starts from (`win_valid`,
 //! `win_valid_any_tab`, `win_find_by_handle`, `win_count`), and the small
@@ -141,11 +141,21 @@ crate::flag_set! {
 pub const STATUS_HEIGHT: c_int = 1;
 pub const MIN_LINES: c_int = 2;
 pub const LOWEST_WIN_ID: c_int = 1000;
-pub const WEE_TRIGGER_LEAVE_AUTOCMDS: c_int = 16;
-pub const WEE_TRIGGER_ENTER_AUTOCMDS: c_int = 8;
-pub const WEE_UNDO_SYNC: c_int = 1;
-pub const WEE_TRIGGER_NEW_AUTOCMDS: c_int = 4;
-pub const WEE_CURWIN_INVALID: c_int = 2;
+crate::flag_set! {
+    /// What entering a window does besides making it current.
+    pub(crate) struct EnterFlags;
+
+    /// Start a new undo step.
+    const UNDO_SYNC = 1;
+    /// The current window has just been closed and must not be read.
+    const CURWIN_INVALID = 2;
+    /// Fire `WinNew`.
+    const TRIGGER_NEW_AUTOCMDS = 4;
+    /// Fire `WinEnter` and `BufEnter`.
+    const TRIGGER_ENTER_AUTOCMDS = 8;
+    /// Fire `WinLeave` and `BufLeave`.
+    const TRIGGER_LEAVE_AUTOCMDS = 16;
+}
 pub const SNAP_HELP_IDX: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
 pub const SNAP_QUICKFIX_IDX: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
 pub const SNAP_COUNT: ::core::ffi::c_int = 3 as ::core::ffi::c_int;

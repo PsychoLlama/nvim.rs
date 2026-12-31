@@ -13,10 +13,7 @@ use super::*;
 use crate::cmdexpand::defs::{Candidate, Expand};
 use crate::ex_cmds::EcmdFlags;
 use crate::ex_cmds::newlnum;
-use crate::ex_cmds2::CCGD_AW;
-use crate::ex_cmds2::CCGD_EXCMD;
-use crate::ex_cmds2::CCGD_FORCEIT;
-use crate::ex_cmds2::CCGD_MULTWIN;
+use crate::ex_cmds2::CheckFlags;
 use crate::memline::MlFlags;
 use crate::types::CmdIdx;
 use crate::window::SplitFlags;
@@ -137,8 +134,10 @@ fn can_leave_curbuf(argn: c_int, forceit: bool) -> bool {
             return true;
         }
     }
-    let flags =
-        CCGD_AW | CCGD_EXCMD | flag_if(!other, CCGD_MULTWIN) | flag_if(forceit, CCGD_FORCEIT);
+    let flags = CheckFlags::AUTOWRITE
+        | CheckFlags::EXCMD
+        | CheckFlags::MULTWIN.when(!other)
+        | CheckFlags::FORCEIT.when(forceit);
     !check_changed(Buf::current(), flags)
 }
 
@@ -209,7 +208,7 @@ pub fn ex_next(excmd: &mut ExArg) {
     let has_arg = excmd.line.byte_at(excmd.line.arg) != 0;
     // Check for a changed buffer now: if this fails the argument list is not
     // redefined.
-    let flags = CCGD_AW | CCGD_EXCMD | flag_if(forceit, CCGD_FORCEIT);
+    let flags = CheckFlags::AUTOWRITE | CheckFlags::EXCMD | CheckFlags::FORCEIT.when(forceit);
     let buffer = Buf::current();
     let blocked = !buf_hide(buffer) && !is_snext && check_changed(buffer, flags);
     if blocked {

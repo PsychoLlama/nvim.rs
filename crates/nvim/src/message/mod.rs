@@ -123,7 +123,8 @@ use crate::message::state::{
     PROGRESS_MSG_TARGET, QUIT_MORE, REDIR_COL, REDIR_FD, REDIR_OFF, REDIR_REG, REDIR_VNAME,
     SHOWMODE_CLEAR_PENDING, VERBOSE_DID_OPEN, VERBOSE_FD,
 };
-use crate::mouse::{MOUSE_SETPOS, jump_to_mouse, setmouse};
+use crate::mouse::MouseJump;
+use crate::mouse::{jump_to_mouse, setmouse};
 use crate::option::defs::ShmFlag;
 use crate::option::shortmess;
 use crate::option::vars::p_vfile;
