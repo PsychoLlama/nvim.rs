@@ -10,10 +10,25 @@
 # include <termios.h>
 # include <unistd.h>
 #endif
+#ifdef __linux__
+# include <sys/ioctl.h>
+#endif
 
 static void flush_wait(void)
 {
   fflush(NULL);
+#ifdef __linux__
+  // Nvim's end of a job's stdout is a socket. Wait (at most 5 s) until it has
+  // read everything, so that a busy machine cannot merge this write with the
+  // next one. The request fails on a pipe, which leaves only the wait below.
+  int unread = 0;
+  for (int i = 0; i < 5000; i++) {
+    if (ioctl(STDOUT_FILENO, TIOCOUTQ, &unread) != 0 || unread == 0) {
+      break;
+    }
+    usleep(1000);
+  }
+#endif
   usleep(10 * 1000);  // Wait 10 ms.
 }
 
