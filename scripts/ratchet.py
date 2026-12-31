@@ -957,13 +957,60 @@ Usage: ratchet.py [--check] [--allow-growth] [--dimension NAME]
 """
 
 import collections
+import functools
 import json
+import multiprocessing
 import re
 import sys
 from bisect import bisect_right
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def once_per_text(scan):
+    """`scan`, a generator over one masked source, as a tuple that is worked
+    out once: a dozen checks ask for the same file's signatures. `.known` holds
+    the answers, for a process to be told what another one found."""
+    known = {}
+
+    @functools.wraps(scan)
+    def answer(masked):
+        if masked not in known:
+            known[masked] = tuple(scan(masked))
+        return known[masked]
+
+    answer.known = known
+    return answer
+
+
+# What the workers of `on_all_cores` run. They are forks, so it may close over
+# the tree without that being sent to them.
+WORK = None
+
+
+def run_work(item):
+    try:
+        return WORK(item), None
+    except SystemExit as failed:
+        return None, failed.code
+
+
+def on_all_cores(work, items, few=64):
+    """`[work(item) for item in items]`, by a process per core unless there are
+    `few`. The first item (in order) to `sys.exit` ends the run."""
+    global WORK
+    if len(items) <= few or "fork" not in multiprocessing.get_all_start_methods():
+        return [work(item) for item in items]
+    WORK = work
+    with multiprocessing.get_context("fork").Pool() as pool:
+        answers = pool.map(run_work, items, chunksize=min(8, few + 1))
+    for _, failed in answers:
+        if failed is not None:
+            sys.exit(failed)
+    return [answer for answer, _ in answers]
+
+
 BASELINE = ROOT / "metrics" / "ratchet.json"
 LEDGER = ROOT / "metrics" / "abi-ledger.jsonl"
 VISIBILITY = ROOT / "metrics" / "visibility-ledger.jsonl"
@@ -2110,6 +2157,7 @@ ASSOC_SCOPE = re.compile(
 )
 
 
+@once_per_text
 def assoc_scopes(masked):
     """(open, close) of every `impl`/`trait` block in one file."""
     for match in ASSOC_SCOPE.finditer(masked):
@@ -2604,6 +2652,7 @@ def balanced(text, start, opens, closes):
 Signature = collections.namedtuple("Signature", "name text params returns start end")
 
 
+@once_per_text
 def fn_signatures(masked):
     """A `Signature` per `fn` *definition*.
 
@@ -3077,6 +3126,7 @@ def matching_brace(masked, open_at):
     return len(masked) - 1
 
 
+@once_per_text
 def struct_bodies(masked):
     """The text between the braces of every braced `struct`/`union` item."""
     for head in STRUCT_HEAD.finditer(masked):
@@ -3234,6 +3284,7 @@ def has_safety_doc(lines, at):
     return False
 
 
+@once_per_text
 def unsafe_fn_items(masked):
     """The offset of the `unsafe` keyword of every `unsafe fn` *item*.
 
@@ -3391,6 +3442,7 @@ def wrapper_scan(tree):
     return by_file, by_callee
 
 
+@once_per_text
 def impl_spans(masked):
     """(open brace, close brace, type name) for every `impl` block."""
     for match in IMPL_HEAD.finditer(masked):
@@ -3409,7 +3461,7 @@ def unsafe_fn_defs(masked, file, aliases=frozenset()):
     contract whether or not it takes one. An item inside a `macro_rules!` body
     has no signature the join can see and is skipped.
     """
-    spans = list(impl_spans(masked))
+    spans = impl_spans(masked)
     signatures = {sig.start: sig for sig in fn_signatures(masked)}
     for at in unsafe_fn_items(masked):
         keyword = FN_WORD.search(masked, at)
@@ -3626,6 +3678,21 @@ def missing_safety_doc(text, masked):
     )
 
 
+def measure_file(path):
+    """(raw source, masked source, its signatures, {metric: count})."""
+    text = path.read_text()
+    masked = mask(text)
+    counts = {
+        name: sum(masked.count(needle) for needle in needles)
+        for name, needles in COUNTED.items()
+    }
+    counts.update((name, len(rx.findall(masked))) for name, rx in COUNTED_RE.items())
+    counts["unsafe_stmts"] = unsafe_stmts(masked, DENY_UNSAFE_OP in masked)
+    counts["missing_safety_doc"] = missing_safety_doc(text, masked)
+    counts["lines"] = len(text.splitlines()) - len(test_module_lines(masked))
+    return text, masked, fn_signatures(masked), counts
+
+
 def measure():
     """(repo-relative file -> {metric: count} with zeros included,
     number of files carrying the cast allow,
@@ -3635,29 +3702,17 @@ def measure():
     run against the masked copy -- a char literal is blanked, a generated
     file's marker is a comment, and a duplicated constant's value may be a
     string)."""
+    paths = sorted([*ROOT.glob("crates/*/src/**/*.rs"), *ROOT.glob("crates/*/*.rs")])
     stats = {}
     tree = {}
     sources = {}
     allowing_casts = 0
     allowing = dict.fromkeys(FILE_ALLOWS, 0)
-    for path in sorted(
-        [*ROOT.glob("crates/*/src/**/*.rs"), *ROOT.glob("crates/*/*.rs")]
-    ):
-        text = path.read_text()
-        masked = mask(text)
-        counts = {
-            name: sum(masked.count(needle) for needle in needles)
-            for name, needles in COUNTED.items()
-        }
-        counts.update(
-            (name, len(rx.findall(masked))) for name, rx in COUNTED_RE.items()
-        )
-        counts["unsafe_stmts"] = unsafe_stmts(masked, DENY_UNSAFE_OP in masked)
-        counts["missing_safety_doc"] = missing_safety_doc(text, masked)
-        counts["lines"] = len(text.splitlines()) - len(test_module_lines(masked))
-        stats[str(path.relative_to(ROOT))] = counts
-        tree[str(path.relative_to(ROOT))] = masked
-        sources[str(path.relative_to(ROOT))] = text
+    for path, found in zip(paths, on_all_cores(measure_file, paths)):
+        file = str(path.relative_to(ROOT))
+        sources[file], masked, signatures, stats[file] = found
+        tree[file] = masked
+        fn_signatures.known[masked] = signatures
         allowing_casts += ALLOW_CASTS.search(masked) is not None
         for lint, needle in FILE_ALLOWS.items():
             allowing[lint] += needle in masked
@@ -4091,62 +4146,83 @@ def check_unsafe_placement(tree, sources):
 def vocabulary(tree):
     """The C-vocabulary counts. See "the C vocabulary" in the doc block."""
     counts = dict.fromkeys(
-        (*VOCABULARY, *VOCABULARY_OUTSIDE, *VOCABULARY_INSIDE, *VOCABULARY_PARAMS), 0
+        (
+            *VOCABULARY,
+            *VOCABULARY_OUTSIDE,
+            *VOCABULARY_INSIDE,
+            *VOCABULARY_PARAMS,
+            "raw_win_buf_sigs",
+            "raw_frame_sigs",
+            "mut_win_buf_refs",
+            "abbrev_params",
+        ),
+        0,
     )
     PTR_ARITH.prime(tree)
-    for file, masked in tree.items():
+    exported = api_exported()
+
+    def scan(file):
+        """The file's own counts, and the names, `type` aliases and constants
+        it declares, which only the whole tree can judge."""
+        masked = tree[file]
+        found = collections.Counter()
         for name, needle in VOCABULARY.items():
-            counts[name] += len(needle.findall(masked))
+            found[name] += len(needle.findall(masked))
         for name, (needle, home) in VOCABULARY_OUTSIDE.items():
             if not in_home(file, home):
-                counts[name] += len(needle.findall(masked))
+                found[name] += len(needle.findall(masked))
         for name, (needle, home) in VOCABULARY_INSIDE.items():
             if in_home(file, home):
-                counts[name] += len(needle.findall(masked))
-    names = set()
-    signatures = 0
-    frames = 0
-    mut_refs = 0
-    aliases = {}
-    constants = []
-    abbrevs = 0
-    exported = api_exported()
-    for file, masked in tree.items():
-        names.update(T_SUFFIX_DECL.findall(masked))
-        for alias, target in INT_ALIAS_DECL.findall(masked):
-            aliases.setdefault(alias, set()).add(target)
-        constants.extend(type_ for _, type_ in PUB_CONST_DECL.findall(masked))
-        declarations = list(fn_signatures(masked))
+                found[name] += len(needle.findall(masked))
+        declarations = fn_signatures(masked)
         for name, needle in VOCABULARY_PARAMS.items():
-            counts[name] += sum(len(needle.findall(sig.params)) for sig in declarations)
+            found[name] += sum(len(needle.findall(sig.params)) for sig in declarations)
         spans = [sig.text for sig in declarations]
         if not in_home(file, WINLAYER):
-            signatures += sum(len(RAW_WIN_BUF.findall(sig)) for sig in spans)
-            frames += sum(len(RAW_FRAME.findall(sig)) for sig in spans)
-            mut_refs += sum(len(MUT_WIN_BUF_REF.findall(sig)) for sig in spans)
+            for name, needle in (
+                ("raw_win_buf_sigs", RAW_WIN_BUF),
+                ("raw_frame_sigs", RAW_FRAME),
+                ("mut_win_buf_refs", MUT_WIN_BUF_REF),
+            ):
+                found[name] += sum(len(needle.findall(sig)) for sig in spans)
         if not in_home(file, ABBREV_PARAM_EXEMPT):
             frozen = exported if file.startswith(API_DIR) else ()
             spans = [sig.text for sig in declarations if sig.name not in frozen]
-            abbrevs += sum(len(ABBREV_PARAM.findall(sig)) for sig in spans)
-            abbrevs += sum(
+            found["abbrev_params"] += sum(
+                len(ABBREV_PARAM.findall(sig)) for sig in spans
+            )
+            found["abbrev_params"] += sum(
                 bool(BUFFER_TYPE.search(type_))
                 for sig in spans
                 for type_ in ABBREV_BUF_PARAM.findall(sig)
             )
-            abbrevs += sum(
+            found["abbrev_params"] += sum(
                 not RAW_MEMORY_TYPE.search(type_)
                 for sig in spans
                 for type_ in ABBREV_PTR_PARAM.findall(sig)
             )
+        return (
+            found,
+            set(T_SUFFIX_DECL.findall(masked)),
+            INT_ALIAS_DECL.findall(masked),
+            [type_ for _, type_ in PUB_CONST_DECL.findall(masked)],
+        )
+
+    names = set()
+    aliases = {}
+    constants = []
+    for found, declared, aliased, types in on_all_cores(scan, list(tree)):
+        for name, count in found.items():
+            counts[name] += count
+        names |= declared
+        for alias, target in aliased:
+            aliases.setdefault(alias, set()).add(target)
+        constants += types
     integral = int_aliases(aliases)
     return {
         **counts,
         "const_int_alias": sum(type_ in integral for type_ in constants),
         "t_suffix_types": len(names),
-        "raw_win_buf_sigs": signatures,
-        "raw_frame_sigs": frames,
-        "mut_win_buf_refs": mut_refs,
-        "abbrev_params": abbrevs,
     }
 
 
@@ -4197,44 +4273,48 @@ def instrument_sites(tree, sources, wrappers=None):
     consts = {}
     tops, tested = set(), set()
     emit_call = emit_call_re(emit_wrappers(tree))
-    for file, masked in tree.items():
-        source = sources[file]
+
+    def scan(file):
+        """({instrument: count}, the (name, value) of its constants)."""
+        masked, source = tree[file], sources[file]
+        here = {}
+        declared = []
         for name, needle in INSTRUMENTS.items():
             if found := len(needle.findall(masked)):
-                sites[name][file] = found
-        declarations = list(fn_signatures(masked))
+                here[name] = found
+        declarations = fn_signatures(masked)
         for name, needle in INSTRUMENTS_PARAMS.items():
             if found := sum(len(needle.findall(s.params)) for s in declarations):
-                sites[name][file] = found
+                here[name] = found
         for name, needle in INSTRUMENTS_RETURNS.items():
             if found := sum(len(needle.findall(s.returns)) for s in declarations):
-                sites[name][file] = found
-        fields = list(struct_bodies(masked))
+                here[name] = found
+        fields = struct_bodies(masked)
         for name, needle in INSTRUMENTS_FIELDS.items():
             if found := sum(len(needle.findall(body)) for body in fields):
-                sites[name][file] = found
-        if found := sum(1 for _ in unsafe_fn_items(masked)):
-            sites["unsafe_fns"][file] = found
+                here[name] = found
+        if found := len(unsafe_fn_items(masked)):
+            here["unsafe_fns"] = found
         if found := unsafe_fns_without_raw(masked, file, allow, aliases):
-            sites["unsafe_fns_without_raw_params"][file] = found
+            here["unsafe_fns_without_raw_params"] = found
         if found := safety_on_safe_fns(source, masked, declarations):
-            sites["safety_on_safe_fns"][file] = found
+            here["safety_on_safe_fns"] = found
         if found := sum(
             1
             for m in CHAR_AS_C_INT.finditer(source)
             if masked[m.start(m.lastindex)] == source[m.start(m.lastindex)]
         ):
-            sites["char_as_c_int"][file] = found
+            here["char_as_c_int"] = found
         if found := emit_sentinels(masked, emit_call):
-            sites["emit_sentinel"][file] = found
+            here["emit_sentinel"] = found
         if in_home(file, TYPES_HOME):
-            sites["types_files"][file] = 1
+            here["types_files"] = 1
         if not GENERATED_MARKER.search(source[:GENERATED_HEAD]):
             if found := sum(
                 fn_body_lines(masked, s) > LONG_FN_LINES for s in declarations
             ):
-                sites["long_fns"][file] = found
-        scopes = list(assoc_scopes(masked))
+                here["long_fns"] = found
+        scopes = assoc_scopes(masked)
         for match in CONST_DECL.finditer(masked):
             # `const _` names nothing, so two of them copy nothing; an
             # associated const is its type's (see `ASSOC_SCOPE`).
@@ -4243,7 +4323,14 @@ def instrument_sites(tree, sources, wrappers=None):
             ):
                 continue
             value = " ".join(source[match.start(2) : match.end(2)].split())
-            consts.setdefault((match.group(1), value), set()).add(file)
+            declared.append((match.group(1), value))
+        return here, declared
+
+    for file, (here, declared) in zip(tree, on_all_cores(scan, list(tree))):
+        for name, found in here.items():
+            sites[name][file] = found
+        for constant in declared:
+            consts.setdefault(constant, set()).add(file)
         if file.startswith(CRATE_SRC):
             # `X.rs` at the top is `X/`'s module file when the directory
             # exists (`state.rs` beside `state/`), and its tests are that
@@ -4253,7 +4340,7 @@ def instrument_sites(tree, sources, wrappers=None):
             top = rest.split("/", 1)[0] if "/" in rest else rest.removesuffix(".rs")
             if "/" in rest:
                 tops.add(top)
-            if "#[test]" in masked:
+            if "#[test]" in tree[file]:
                 tested.add(top)
     for (name, _), files in consts.items():
         if len(files) > 1:
@@ -4365,10 +4452,10 @@ def panic_census(tree, sources):
     """{file: Counter(kind -> n, "bare" -> n, "index" -> n)} over every
     file that is not test-only. `index` is the INDEX_SITE heuristic."""
     skip = test_only_files(tree)
-    census = {}
-    for file, masked in tree.items():
-        if file in skip:
-            continue
+    files = [file for file in tree if file not in skip]
+
+    def scan(file):
+        masked = tree[file]
         counts = collections.Counter()
         for _, kind, bare in panic_sites_in(sources[file], masked):
             counts[kind] += 1
@@ -4381,9 +4468,10 @@ def panic_census(tree, sources):
         else:
             kept = masked
         counts["index"] = len(INDEX_SITE.findall(kept))
-        if +counts:
-            census[file] = counts
-    return census
+        return counts
+
+    counted = zip(files, on_all_cores(scan, files))
+    return {file: counts for file, counts in counted if +counts}
 
 
 def bare_panic_sites(tree, sources):
@@ -6625,21 +6713,29 @@ def main():
     if dimension is not None:
         breakdown(sites, dimension)
         return
-    check_place_writes(tree)
-    check_accessor_temporary_mutations(tree)
-    check_borrowed_derefs(tree)
-    check_deref_temporary_mutations(tree)
-    check_self_projections(tree)
-    check_temporary_addresses(tree)
-    check_deref_field_writes(tree)
-    check_cell_ptr(tree)
-    check_container_callouts(tree)
-    check_names(tree)
-    check_perimeter(stats)
-    check_unsafe_placement(tree, sources)
-    check_cast_attributes(tree)
-    check_miri_perimeter(tree)
-    check_keeper_floors(tree)
+    checks = [
+        functools.partial(check, tree)
+        for check in (
+            check_place_writes,
+            check_accessor_temporary_mutations,
+            check_borrowed_derefs,
+            check_deref_temporary_mutations,
+            check_self_projections,
+            check_temporary_addresses,
+            check_deref_field_writes,
+            check_cell_ptr,
+            check_container_callouts,
+            check_names,
+        )
+    ]
+    checks += [
+        functools.partial(check_perimeter, stats),
+        functools.partial(check_unsafe_placement, tree, sources),
+        functools.partial(check_cast_attributes, tree),
+        functools.partial(check_miri_perimeter, tree),
+        functools.partial(check_keeper_floors, tree),
+    ]
+    on_all_cores(lambda check: check(), checks, few=0)
     index = unsafe_fn_index(tree)
     check_unsafe_fn_allowlist(index, unsafe_fn_allowlist())
     sync_perimeter_doc(stats, "--check" in args)
