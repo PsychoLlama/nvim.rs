@@ -12,7 +12,7 @@ use crate::chars::{
     M_PAREN_CLOSE, M_PLUS, M_QUESTION, M_STAR, M_V_LOWER, M_V_UPPER, M_Z_UPPER,
 };
 use crate::narrow::number_as_int;
-use crate::{NfaOp, RegCompiler, low_byte, set_magic};
+use crate::{NfaOp, RegCompiler, low_byte, set_magic, token_byte};
 use core::ffi::c_int;
 
 use super::Parsed;
@@ -46,17 +46,17 @@ fn lookaround(rc: &mut RegCompiler) -> Parsed {
     // Read before the operator: `\@123<=` puts the width in front of it.
     let width = get_at_limit(rc);
     let mut op = unmagic(getchr(rc));
-    let code = match low_byte(op) {
-        b'=' => Some(NfaOp::PrevAtomNoWidth.code()),
-        b'!' => Some(NfaOp::PrevAtomNoWidthNeg.code()),
-        b'>' => Some(NfaOp::PrevAtomLikePattern.code()),
-        b'<' => {
+    let code = match token_byte(op) {
+        Some(b'=') => Some(NfaOp::PrevAtomNoWidth.code()),
+        Some(b'!') => Some(NfaOp::PrevAtomNoWidthNeg.code()),
+        Some(b'>') => Some(NfaOp::PrevAtomLikePattern.code()),
+        Some(b'<') => {
             // The message below names whatever followed the `<`, not the
             // `<` itself.
             op = unmagic(getchr(rc));
-            match low_byte(op) {
-                b'=' => Some(NfaOp::PrevAtomJustBefore.code()),
-                b'!' => Some(NfaOp::PrevAtomJustBeforeNeg.code()),
+            match token_byte(op) {
+                Some(b'=') => Some(NfaOp::PrevAtomJustBefore.code()),
+                Some(b'!') => Some(NfaOp::PrevAtomJustBeforeNeg.code()),
                 _ => None,
             }
         }

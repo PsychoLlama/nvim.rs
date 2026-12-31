@@ -601,3 +601,23 @@ fn a_c_string_is_matched_in_place() {
     assert_eq!(re.is_match_cstr(c"ab"), Ok(true));
     assert_eq!(re.is_match_cstr(c"ba"), Ok(false));
 }
+
+/// Each of these characters has the low byte of an operator: `=`, `(`, `^`,
+/// `s` and `l`.
+#[test]
+fn a_wide_character_is_no_operator() {
+    let patterns = [
+        "a\\@\u{13d}",
+        "a\\@<\u{13d}",
+        "\\%\u{128}",
+        "\\_\u{15e}",
+        "\\z\u{173}",
+        "\\%23\u{16c}",
+    ];
+    for engine in [None, Some(Engine::Backtracking), Some(Engine::Nfa)] {
+        for pattern in patterns {
+            let built = Regex::builder().engine(engine).build(pattern);
+            assert!(built.is_err(), "{pattern:?} on {engine:?}");
+        }
+    }
+}

@@ -17,7 +17,7 @@ use crate::chars::{
 };
 use crate::cstr;
 use crate::narrow::number_as_u32;
-use crate::{BtRegProg, RF_HAD_EOL, RegCompiler, byte_count, low_byte, set_magic};
+use crate::{BtRegProg, RF_HAD_EOL, RegCompiler, byte_count, low_byte, set_magic, token_byte};
 use core::ffi::c_int;
 
 use super::atom::regatom;
@@ -89,13 +89,13 @@ pub(crate) fn regpiece(rc: &mut RegCompiler, flagp: &mut c_int) -> Compiled<Node
         // an optional decimal in front giving the look-behind limit.
         M_AT => {
             let mut nr = get_at_limit(rc);
-            let lop = match low_byte(unmagic(getchr(rc))) {
-                b'=' => Some(BtOp::Match),
-                b'!' => Some(BtOp::Nomatch),
-                b'>' => Some(BtOp::Subpat),
-                b'<' => match low_byte(unmagic(getchr(rc))) {
-                    b'=' => Some(BtOp::Behind),
-                    b'!' => Some(BtOp::Nobehind),
+            let lop = match token_byte(getchr(rc)) {
+                Some(b'=') => Some(BtOp::Match),
+                Some(b'!') => Some(BtOp::Nomatch),
+                Some(b'>') => Some(BtOp::Subpat),
+                Some(b'<') => match token_byte(getchr(rc)) {
+                    Some(b'=') => Some(BtOp::Behind),
+                    Some(b'!') => Some(BtOp::Nobehind),
                     _ => None,
                 },
                 _ => None,

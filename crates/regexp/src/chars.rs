@@ -74,6 +74,14 @@ pub(crate) const fn low_byte(c: c_int) -> u8 {
     c.to_le_bytes()[0]
 }
 
+/// The byte a token was spelled with, `None` for a character past Latin-1:
+/// what follows `\%`, `\@`, `\_` or `\z` is matched on this, because the
+/// [`low_byte`] of `\u{13d}` is a `=`.
+#[inline(always)]
+pub(crate) fn token_byte(c: c_int) -> Option<u8> {
+    u8::try_from(unmagic(c)).ok()
+}
+
 /// How an error message spells a metacharacter so that it echoes what the
 /// user typed: bare under `\v`, where every metacharacter is, escaped
 /// otherwise.

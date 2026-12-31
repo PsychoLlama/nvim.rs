@@ -7,7 +7,7 @@
 
 use super::compile::Node;
 use crate::RegCompiler;
-use crate::low_byte;
+use crate::{low_byte, token_byte};
 use core::ffi::c_int;
 
 use super::atom::{denied_in_optional_sequence, regatom};
@@ -23,8 +23,8 @@ use crate::{
 
 /// `\z(`, `\z1`..`\z9`, `\zs` and `\ze`.
 pub(crate) fn z_atom(rc: &mut RegCompiler, flagp: &mut c_int) -> Compiled<Node> {
-    match low_byte(unmagic(getchr(rc))) {
-        b'(' => {
+    match token_byte(getchr(rc)) {
+        Some(b'(') => {
             // Only a syntax pattern may *define* an external submatch.
             if rc.extmatch & REX_SET == 0 {
                 return Err(CompileError::ZGroupNotAllowed);
@@ -36,7 +36,7 @@ pub(crate) fn z_atom(rc: &mut RegCompiler, flagp: &mut c_int) -> Compiled<Node> 
             rc.has_z = REX_SET;
             Ok(ret)
         }
-        c @ b'1'..=b'9' => {
+        Some(c @ b'1'..=b'9') => {
             // ...and only a pattern run inside such a region may use one.
             if rc.extmatch & REX_USE == 0 {
                 return Err(CompileError::ZRefNotAllowed);
@@ -47,12 +47,12 @@ pub(crate) fn z_atom(rc: &mut RegCompiler, flagp: &mut c_int) -> Compiled<Node> 
         }
         // `\zs`/`\ze` move the reported match start/end without consuming
         // anything, so they are the group-0 open and close nodes.
-        b's' => {
+        Some(b's') => {
             let ret = rc.code.node(BtOp::Mopen);
             re_mult_next(rc, false)?;
             Ok(ret)
         }
-        b'e' => {
+        Some(b'e') => {
             let ret = rc.code.node(BtOp::Mclose);
             re_mult_next(rc, true)?;
             Ok(ret)
@@ -72,17 +72,17 @@ pub(crate) fn percent_atom(
     save_prev_at_start: c_int,
 ) -> Compiled<Node> {
     let c = unmagic(getchr(rc));
-    match low_byte(c) {
-        b'(' => {
+    match token_byte(c) {
+        Some(b'(') => {
             denied_in_optional_sequence(rc)?;
             let mut flags = 0;
             let ret = reg(rc, REG_NPAREN, &mut flags)?;
             *flagp |= flags & (HASWIDTH | SPSTART | HASNL | HASLOOKBH);
             Ok(ret)
         }
-        b'^' => Ok(rc.code.node(BtOp::ReBof)),
-        b'$' => Ok(rc.code.node(BtOp::ReEof)),
-        b'#' => {
+        Some(b'^') => Ok(rc.code.node(BtOp::ReBof)),
+        Some(b'$') => Ok(rc.code.node(BtOp::ReEof)),
+        Some(b'#') => {
             // `\%#=1` selects an engine and is only legal at the very start
             // of the pattern, where `vim_regcomp` strips it; getting here
             // means it was somewhere else.
@@ -91,10 +91,10 @@ pub(crate) fn percent_atom(
             }
             Ok(rc.code.node(BtOp::Cursor))
         }
-        b'V' => Ok(rc.code.node(BtOp::ReVisual)),
-        b'C' => Ok(rc.code.node(BtOp::ReComposing)),
-        b'[' => optional_sequence(rc, flagp),
-        b'd' | b'o' | b'x' | b'u' | b'U' => character_escape(rc, flagp, c),
+        Some(b'V') => Ok(rc.code.node(BtOp::ReVisual)),
+        Some(b'C') => Ok(rc.code.node(BtOp::ReComposing)),
+        Some(b'[') => optional_sequence(rc, flagp),
+        Some(b'd' | b'o' | b'x' | b'u' | b'U') => character_escape(rc, flagp, c),
         _ => position_atom(rc, c, save_prev_at_start),
     }
 }
@@ -203,7 +203,7 @@ fn character_escape(rc: &mut RegCompiler, flagp: &mut c_int, c: c_int) -> Compil
 /// The position assertions: `\%23l`, `\%<23c`, `\%>23v`, `\%.l` (the cursor's
 /// own line/column) and `\%'m` (a mark).
 fn position_atom(rc: &mut RegCompiler, first: c_int, save_prev_at_start: c_int) -> Compiled<Node> {
-    if (ascii_isdigit(first) || matches!(low_byte(first), b'<' | b'>' | b'\'' | b'.'))
+    if (ascii_isdigit(first) || matches!(token_byte(first), Some(b'<' | b'>' | b'\'' | b'.')))
         && let Some(node) = compare_atom(rc, first, save_prev_at_start)
     {
         return node;
@@ -222,7 +222,7 @@ fn compare_atom(
     // character itself as the comparison.
     let cmp = first;
     let mut c = first;
-    if matches!(low_byte(cmp), b'<' | b'>') {
+    if matches!(token_byte(cmp), Some(b'<' | b'>')) {
         c = getchr(rc);
     }
     // `\%.l` is "the cursor's line", read now rather than at match time.
@@ -249,14 +249,18 @@ fn compare_atom(
         rc.code.byte(cmp);
         return Some(Ok(ret));
     }
-    if !matches!(low_byte(c), b'l' | b'c' | b'v') || !(cur || got_digit) {
+    // Not `token_byte`: `\%23\c` is no `\%23c`.
+    let Some(kind @ (b'l' | b'c' | b'v')) = u8::try_from(c).ok() else {
+        return None;
+    };
+    if !(cur || got_digit) {
         return None;
     }
     if cur && n != 0 {
-        return Some(Err(CompileError::NumberAfterDot(low_byte(unmagic(c)))));
+        return Some(Err(CompileError::NumberAfterDot(kind)));
     }
 
-    let ret = match low_byte(c) {
+    let ret = match kind {
         b'l' => {
             if cur {
                 n = cursor_value(rc, b'l');

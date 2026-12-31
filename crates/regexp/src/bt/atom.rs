@@ -13,7 +13,7 @@ use crate::chars::{
     M_N, M_PAREN_CLOSE, M_PAREN_OPEN, M_PERCENT, M_PLUS, M_QUESTION, M_STAR, M_TILDE, M_UNDERSCORE,
     M_Z,
 };
-use crate::{RegCompiler, low_byte};
+use crate::{RegCompiler, low_byte, token_byte};
 use core::ffi::c_int;
 
 use super::collection::{Collection, collection};
@@ -51,9 +51,9 @@ pub(crate) fn regatom(rc: &mut RegCompiler, flagp: &mut c_int) -> Compiled<Node>
     // shifts its opcode to the newline-accepting variant of itself.
     if c == M_UNDERSCORE {
         c = unmagic(getchr(rc));
-        return match low_byte(c) {
-            b'^' => Ok(rc.code.node(BtOp::Bol)),
-            b'$' => {
+        return match token_byte(c) {
+            Some(b'^') => Ok(rc.code.node(BtOp::Bol)),
+            Some(b'$') => {
                 rc.had_eol = 1;
                 Ok(rc.code.node(BtOp::Eol))
             }
