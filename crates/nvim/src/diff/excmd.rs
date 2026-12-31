@@ -179,7 +179,7 @@ pub fn ex_diffsplit(excmd: &mut ExArg) {
         return;
     }
     excmd.cmdidx = CmdIdx::split;
-    Win::current().set_wo_diff(1);
+    Win::current().set_wo_diff(true);
     excmd.exedit(Some(old_curwin.id()));
     if old_curwin.is_current() {
         return;
@@ -232,20 +232,20 @@ pub fn diff_win_options(window: Win, addbuf: bool) {
 
     // Each option is saved only while the window is not already in diff
     // mode, so a second `:diffthis` cannot overwrite the saved values.
-    let first_time = window.wo_diff() == 0;
+    let first_time = !window.wo_diff();
     if first_time {
         window.set_wo_scb_save(window.wo_scb());
     }
-    window.set_wo_scb(1);
+    window.set_wo_scb(true);
     if first_time {
         window.set_wo_crb_save(window.wo_crb());
     }
-    window.set_wo_crb(1);
+    window.set_wo_crb(true);
     if DIFF_FLAGS.get() & DIFF_FOLLOWWRAP == 0 {
         if first_time {
             window.set_wo_wrap_save(window.wo_wrap());
         }
-        window.set_wo_wrap(0);
+        window.set_wo_wrap(false);
         window.set_w_skipcol(ColNr::ZERO);
     }
     if first_time {
@@ -273,14 +273,14 @@ pub fn diff_win_options(window: Win, addbuf: bool) {
     debug_assert!((0..=9).contains(&width));
     let digit = u8::try_from(width.clamp(0, 9)).unwrap_or(0);
     window.edit().w_onebuf_opt.wo_fdc = Some(XString::from_bytes(&[b'0' + digit]));
-    window.set_wo_fen(1);
+    window.set_wo_fen(true);
     window.set_wo_fdl(0 as OptInt);
     fold_update_all(window);
     window.changed_window_setting();
     if !p_sbo(|value| value.to_bytes().contains(&b'h')) {
         let _ = do_cmdline_cmd(c"set sbo+=hor");
     }
-    window.set_wo_diff_saved(1);
+    window.set_wo_diff_saved(true);
     set_diff_option(window, true);
     if addbuf {
         diff_buf_add(window.buffer());
@@ -299,24 +299,21 @@ pub fn ex_diffoff(excmd: &mut ExArg) {
     // `FOR_ALL_WINDOWS_IN_TAB(wp, CURTAB)`: always the `FIRSTWIN` list.
     for wp in windows() {
         let wanted = if excmd.forceit {
-            wp.wo_diff() != 0
+            wp.wo_diff()
         } else {
             wp.is_current()
         };
         if wanted {
             set_diff_option(wp, false);
-            if wp.wo_diff_saved() != 0 {
-                if wp.wo_scb() != 0 {
+            if wp.wo_diff_saved() {
+                if wp.wo_scb() {
                     wp.set_wo_scb(wp.wo_scb_save());
                 }
-                if wp.wo_crb() != 0 {
+                if wp.wo_crb() {
                     wp.set_wo_crb(wp.wo_crb_save());
                 }
-                if DIFF_FLAGS.get() & DIFF_FOLLOWWRAP == 0
-                    && wp.wo_wrap() == 0
-                    && wp.wo_wrap_save() != 0
-                {
-                    wp.set_wo_wrap(1);
+                if DIFF_FLAGS.get() & DIFF_FOLLOWWRAP == 0 && !wp.wo_wrap() && wp.wo_wrap_save() {
+                    wp.set_wo_wrap(true);
                     wp.set_w_leftcol(ColNr::ZERO);
                 }
                 {
@@ -329,9 +326,9 @@ pub fn ex_diffoff(excmd: &mut ExArg) {
                 if wp.wo_fdl() == 0 as OptInt {
                     wp.set_wo_fdl(wp.wo_fdl_save());
                 }
-                if wp.wo_fen() != 0 {
+                if wp.wo_fen() {
                     let manual = foldmethod_is_manual(wp);
-                    wp.set_wo_fen(if manual { 0 } else { wp.wo_fen_save() });
+                    wp.set_wo_fen(!manual && wp.wo_fen_save());
                 }
                 fold_update_all(wp);
             }
@@ -339,7 +336,7 @@ pub fn ex_diffoff(excmd: &mut ExArg) {
             wp.changed_window_setting();
             diff_buf_adjust(wp);
         }
-        diffwin = diffwin || wp.wo_diff() != 0;
+        diffwin = diffwin || wp.wo_diff();
     }
     if excmd.forceit {
         diff_buf_clear();

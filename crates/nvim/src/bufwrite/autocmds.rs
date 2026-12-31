@@ -269,7 +269,7 @@ impl Buf {
                     }
                 }
                 if mode.req.reset_changed
-                    && written.b_changed() != 0
+                    && written.b_changed()
                     && !mode.req.append
                     && (mode.overwriting || cpo_has(CpoFlag::PLUS))
                 {

@@ -34,7 +34,7 @@ use crate::winlayer::Buf;
 /// by adding markers.
 pub(super) fn fold_create_markers(window: Win, start: Pos, end: Pos) {
     let buf = window.buffer();
-    if buf.b_p_ma() == 0 {
+    if !buf.b_p_ma() {
         emsg(gettext(E_MODIFIABLE));
         return;
     }

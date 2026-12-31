@@ -198,7 +198,7 @@ pub(crate) fn mc_buf_has_cursors(buffer: Buf) -> bool {
 
 /// Whether follow mode ('follow') is on in the current buffer.
 pub(crate) fn mc_following() -> bool {
-    Win::current().buffer().b_p_follow() != 0
+    Win::current().buffer().b_p_follow()
 }
 
 /// Tell `vim._core.mcursor` that a session started (the first cursor) or
@@ -266,7 +266,7 @@ pub(crate) fn mc_follow_set(on: Option<bool>) {
         // Follow mode is the session's, not a cursor's.
         return;
     }
-    let current = Buf::current().b_p_follow() != 0;
+    let current = Buf::current().b_p_follow();
     let follow = on.unwrap_or(!current);
     if current != follow {
         set_option_value_give_err(

@@ -32,7 +32,7 @@ impl Win {
 
 /// Whether this window scrolls by screen line rather than by buffer line.
 fn do_sms(win: Win) -> bool {
-    win.wo_wrap() != 0 && win.wo_sms() != 0
+    win.wo_wrap() && win.wo_sms()
 }
 
 impl Win {
@@ -275,7 +275,7 @@ impl Win {
         // Compute the row of the last screen line of the cursor line, and move
         // the cursor onto the displayed part of the window.
         let mut wrow = self.w_wrow();
-        if self.wo_wrap() != 0 && self.w_view_width() != 0 {
+        if self.wo_wrap() && self.w_view_width() != 0 {
             self.validate_virtcol();
             self.validate_cheight();
             let cursor_col = cursor_disp_vcol(self);
@@ -534,7 +534,7 @@ pub fn scrolldown_clamp() {
     } else {
         end_row += win.plines_nofill(win.w_topline() - 1, true);
     }
-    if win.wo_wrap() != 0 && win.w_view_width() != 0 {
+    if win.wo_wrap() && win.w_view_width() != 0 {
         win.validate_cheight();
         win.validate_virtcol();
         let cursor_col = cursor_disp_vcol(win);
@@ -572,7 +572,7 @@ pub fn scrollup_clamp() {
     // sure it does not go off the screen, nor before 'scrolloff' lines from
     // its start.
     let mut start_row = win.w_wrow() - win.plines_nofill(win.w_topline(), true) - win.w_topfill();
-    if win.wo_wrap() != 0 && win.w_view_width() != 0 {
+    if win.wo_wrap() && win.w_view_width() != 0 {
         win.validate_virtcol();
         let cursor_col = cursor_disp_vcol(win);
         start_row -= cursor_col.get() / win.w_view_width();

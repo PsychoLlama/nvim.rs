@@ -130,7 +130,7 @@ pub(crate) fn qf_update_buffer(qi: Qi, old_last: Option<usize>) {
         );
         changed_lines(buf, start_lnum, ColNr::ZERO, start_lnum, delta, true);
     }
-    buf.set_b_changed(c_int::from(false));
+    buf.set_b_changed(false);
 
     if let Some(aco) = aco {
         qf_win_pos_update(qi, 0);
@@ -311,7 +311,7 @@ fn finish_qf_buffer() {
         OptVal::static_string(c"qf"),
         OptionSetFlags::LOCAL,
     );
-    Buf::current().set_b_p_ma(c_int::from(false));
+    Buf::current().set_b_p_ma(false);
 
     Buf::current().edit().b_keep_filetype = true; // don't detect 'filetype'
     let buffer = Buf::current_or_none();

@@ -213,7 +213,7 @@ pub fn u_savedel(lnum: LineNr, nlines: i32) -> Result<(), Failed> {
 ///
 /// Safe: a [`Buf`] carries the whole of the promise this needs.
 pub(crate) fn undo_allowed(buffer: Buf) -> Result<(), UndoError> {
-    if buffer.b_p_ma() == 0 {
+    if !buffer.b_p_ma() {
         return Err(UndoError::NotModifiable);
     }
     if SANDBOX.get() != 0 {
@@ -342,7 +342,7 @@ fn start_change(b: Buf) -> bool {
 
 /// The `UndoState::flags` of the buffer as it is.
 fn buffer_flags(b: Buf) -> c_int {
-    let changed = if b.b_changed() != 0 { UH_CHANGED } else { 0 };
+    let changed = if b.b_changed() { UH_CHANGED } else { 0 };
     let empty = b.ml_flags().has(MlFlags::EMPTY);
     changed | if empty { UH_EMPTYBUF } else { 0 }
 }
@@ -507,7 +507,7 @@ pub fn buf_is_changed(buffer: Buf) -> bool {
     if buf_is_prompt(Some(buffer)) {
         return buffer.b_modified_was_set();
     }
-    !buf_is_dontwrite(Some(buffer)) && (buffer.b_changed() != 0 || file_ff_differs(buffer, true))
+    !buf_is_dontwrite(Some(buffer)) && (buffer.b_changed() || file_ff_differs(buffer, true))
 }
 
 /// Whether any buffer at all holds unsaved changes.

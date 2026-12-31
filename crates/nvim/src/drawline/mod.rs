@@ -237,7 +237,7 @@ fn wlv_put_linebuf(
         endcol
     };
     let mut span = Span::new(0..as_index(endcol), as_index(clear_to));
-    if window.wo_rl() != 0 {
+    if window.wo_rl() {
         let width = as_index(window.w_view_width());
         with_linebuf(|line| line.mirror(span.text(), width));
         span = span.mirrored(width);
@@ -248,12 +248,12 @@ fn wlv_put_linebuf(
         // Do not overwrite the 'showbreak' text with "<<<" ...
         && !window.has_showbreak()
         // ... nor the 'listchars' "precedes" text.
-        && !(window.wo_list() != 0 && window.read().w_p_lcs_chars.prec != ScreenChar::EMPTY)
+        && !(window.wo_list() && window.read().w_p_lcs_chars.prec != ScreenChar::EMPTY)
     {
         let at_attr = hl_attr(HLF_AT) as ScreenAttr;
         with_linebuf(|line| {
             let mut off = 0;
-            if window.wo_nu() != 0 && window.wo_rnu() != 0 {
+            if window.wo_nu() && window.wo_rnu() {
                 // Do not overwrite the line number either: "123 text"
                 // becomes "123<<<xt".
                 while off < window.w_view_width()
@@ -313,7 +313,7 @@ fn decor_providers_setup(
     col: ColNr,
     window: Win,
 ) -> ::core::ffi::c_int {
-    let rem_vcols = if window.wo_wrap() != 0 {
+    let rem_vcols = if window.wo_wrap() {
         let width = window.w_view_width() - window.col_off();
         let width2 = width + window.col_off2();
         let first_row_width = if draw_from_line_start { width } else { width2 };

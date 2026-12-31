@@ -150,7 +150,7 @@ pub(crate) fn edit_putchar(c: Codepoint, highlight: bool) {
     PC_ROW.set(win.w_wrow());
     PC_STATUS.set(PutChar::Unset);
     grid_line_start(win.w_grid(), PC_ROW.get());
-    if win.wo_rl() != 0 {
+    if win.wo_rl() {
         PC_COL.set(win.w_view_width() - 1 - win.w_wcol());
         if grid_line_getchar(PC_COL.get()).0 == ScreenChar::EMPTY {
             grid_line_put_schar(PC_COL.get() - 1, ScreenChar::ascii(b' '), attr);
@@ -249,7 +249,7 @@ pub(crate) fn get_nolist_virtcol() -> ColNr {
     if unloaded || win.cursor().lnum() > win.buffer().line_count() {
         return ColNr::ZERO;
     }
-    if win.wo_list() != 0 && !cpo_has(CpoFlag::LISTWM) {
+    if win.wo_list() && !cpo_has(CpoFlag::LISTWM) {
         // A copy of the cursor, written back: the walk reads the window.
         let mut cursor = win.w_cursor();
         let vcol = getvcol_nolist(&mut cursor);

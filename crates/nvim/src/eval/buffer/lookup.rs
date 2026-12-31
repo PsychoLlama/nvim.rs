@@ -52,7 +52,7 @@ pub fn f_bufexists(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 
 /// `buflisted({buf})`.
 pub fn f_buflisted(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let listed = find_buffer(&args[0]).is_some_and(|b| b.b_p_bl() != 0);
+    let listed = find_buffer(&args[0]).is_some_and(|b| b.b_p_bl());
     result.write_number(VarNumber::from(listed));
 }
 

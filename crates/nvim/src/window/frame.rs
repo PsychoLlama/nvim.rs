@@ -160,13 +160,8 @@ pub(crate) fn find_altwin(win: Win, tabpage: Option<TabPage>) -> Option<AltWin> 
         .is_some_and(|p| c_int::from(p.fr_layout()) == FR_COL);
     // A leaf frame whose window is pinned along the axis the room moves.
     let pinned = |fr: FrameRef| {
-        fr.win().is_some_and(|w| {
-            if vertical {
-                w.wo_wfh() != 0
-            } else {
-                w.wo_wfw() != 0
-            }
-        })
+        fr.win()
+            .is_some_and(|w| if vertical { w.wo_wfh() } else { w.wo_wfw() })
     };
     // Whole-frame version of the same test, which a row or column answers for
     // its children.

@@ -76,7 +76,7 @@ pub fn parse_cino(buffer: Buf) {
 /// Whether C indenting is on: `'cindent'` or a non-empty `'indentexpr'`, and
 /// not `'paste'`.
 pub(crate) fn cindent_on() -> bool {
-    !p_paste() && (Buf::current().b_p_cin() != 0 || Buf::current().read().b_p_inde.is_set())
+    !p_paste() && (Buf::current().b_p_cin() || Buf::current().read().b_p_inde.is_set())
 }
 
 /// The indent for the cursor's line, or -1 to leave it alone (inside a raw

@@ -172,10 +172,10 @@ pub(crate) fn block_insert(op: &OpArg, s: &[u8], b_insert: bool, bdp: &mut Block
 /// Safe: the only thing it touches is the current window, which is what
 /// [`Win::current`] already promises.
 pub fn reset_lbr() -> bool {
-    if Win::current().wo_lbr() == 0 {
+    if !Win::current().wo_lbr() {
         return false;
     }
-    Win::current().set_wo_lbr(0);
+    Win::current().set_wo_lbr(false);
     // Changing 'linebreak' may require w_virtcol to be recomputed.
     Win::current().set_w_valid(
         Win::current()
@@ -189,10 +189,10 @@ pub fn reset_lbr() -> bool {
 ///
 /// Safe for the same reason [`reset_lbr`] is.
 pub fn restore_lbr(lbr_saved: bool) {
-    if Win::current().wo_lbr() != 0 || !lbr_saved {
+    if Win::current().wo_lbr() || !lbr_saved {
         return;
     }
-    Win::current().set_wo_lbr(1);
+    Win::current().set_wo_lbr(true);
     Win::current().set_w_valid(
         Win::current()
             .w_valid()

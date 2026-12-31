@@ -102,9 +102,9 @@ fn set_cwindow_options() {
     set_option_value_give_err(OPT_BUFHIDDEN, OptVal::static_string(c"hide"), local);
     // RESET_BINDING: no 'scrollbind'/'cursorbind', and never a diff.
     let win = Win::current();
-    win.set_wo_scb(c_int::from(false));
-    win.set_wo_crb(c_int::from(false));
-    win.set_wo_diff(c_int::from(false));
+    win.set_wo_scb(false);
+    win.set_wo_crb(false);
+    win.set_wo_diff(false);
     set_option_value_give_err(OPT_FOLDMETHOD, OptVal::static_string(c"manual"), local);
 }
 
@@ -125,8 +125,8 @@ fn open_new_cwindow(qi: Qi, height: c_int) -> bool {
     }
     // RESET_BINDING.
     let new = Win::current();
-    new.set_wo_scb(c_int::from(false));
-    new.set_wo_crb(c_int::from(false));
+    new.set_wo_scb(false);
+    new.set_wo_crb(false);
 
     if qi.kind() == QFLT_LOCATION {
         // The location list window references the stack it shows.
@@ -171,7 +171,7 @@ fn open_new_cwindow(qi: Qi, height: c_int) -> bool {
     if TabPage::current_raw() == prevtab && Win::current().w_width() == COLUMNS.get() {
         win_setheight_win(height, Win::current());
     }
-    Win::current().set_wo_wfh(c_int::from(true)); // 'winfixheight'
+    Win::current().set_wo_wfh(true); // 'winfixheight'
     if let Some(win) = valid_win(win) {
         PREVWIN.set(Some(win.id()));
     }

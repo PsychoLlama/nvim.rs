@@ -12,7 +12,7 @@ use super::*;
 /// Whether there may be filler lines anywhere in `window`.
 ///
 pub(crate) fn win_may_fill(window: Win) -> bool {
-    window.wo_diff() != 0 && diffopt_filler() || buf_meta_total(window.buffer(), MT_META_LINES) != 0
+    window.wo_diff() && diffopt_filler() || buf_meta_total(window.buffer(), MT_META_LINES) != 0
 }
 
 /// Filler lines above `lnum`: virtual lines plus, in a diff, the lines the
@@ -40,7 +40,7 @@ pub(crate) fn plines_win_nofill(window: Win, lnum: LineNr, limit_winheight: bool
     if decor_conceal_line(window, (lnum - 1).get(), false) {
         return 0;
     }
-    if window.wo_wrap() == 0 || window.w_view_width() == 0 {
+    if !window.wo_wrap() || window.w_view_width() == 0 {
         return 1;
     }
     // A folded line is handled just like an empty one.
@@ -74,7 +74,7 @@ pub(crate) fn plines_win_nofold(window: Win, lnum: LineNr) -> c_int {
     drop(s);
 
     // In 'list' mode the trailing '$' may take one more column.
-    if window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY {
+    if window.wo_list() && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY {
         col += 1;
     }
 
@@ -101,7 +101,7 @@ pub(crate) fn plines_win_col(window: Win, lnum: LineNr, column: c_long) -> c_int
     // Filler lines above this buffer line.
     let mut lines = win_get_fill(window, lnum);
 
-    if window.wo_wrap() == 0 || window.w_view_width() == 0 {
+    if !window.wo_wrap() || window.w_view_width() == 0 {
         return lines + 1;
     }
 

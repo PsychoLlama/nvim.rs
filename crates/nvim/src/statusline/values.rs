@@ -377,12 +377,12 @@ impl Host for Env<'_> {
                 hexadecimal: item == Item::CharHex,
                 ..number(self.byte_value())
             },
-            Item::ReadOnly => flag(text, self.buf.b_p_ro() != 0, c"[RO]"),
-            Item::ReadOnlyShort => short(text, self.buf.b_p_ro() != 0, b",RO"),
+            Item::ReadOnly => flag(text, self.buf.b_p_ro(), c"[RO]"),
+            Item::ReadOnlyShort => short(text, self.buf.b_p_ro(), b",RO"),
             Item::Help => flag(text, self.buf.b_help(), c"[Help]"),
             Item::HelpShort => short(text, self.buf.b_help(), b",HLP"),
-            Item::Preview => flag(text, self.win.wo_pvw() != 0, c"[Preview]"),
-            Item::PreviewShort => short(text, self.win.wo_pvw() != 0, b",PRV"),
+            Item::Preview => flag(text, self.win.wo_pvw(), c"[Preview]"),
+            Item::PreviewShort => short(text, self.win.wo_pvw(), b",PRV"),
             Item::FileType => {
                 self.with_filetype(|ft| {
                     // Only when it fits the buffer upstream has for it.
@@ -405,7 +405,7 @@ impl Host for Env<'_> {
             }
             Item::Modified | Item::ModifiedShort => {
                 let is_short = item == Item::ModifiedShort;
-                let mark: &[u8] = match (self.is_changed(), self.buf.b_p_ma() == 0) {
+                let mark: &[u8] = match (self.is_changed(), !self.buf.b_p_ma()) {
                     (true, false) if is_short => b",+",
                     (true, false) => b"[+]",
                     (false, true) if is_short => b",-",
@@ -488,7 +488,7 @@ impl Env<'_> {
     /// `%l` in `'statuscolumn'`: `v:lnum` or `v:relnum`, whichever 'number'
     /// and 'relativenumber' ask for, or the sign that is there instead of it.
     fn statuscol_number(&self, text: &mut Vec<u8>) -> Value {
-        let (nu, rnu) = (self.win.wo_nu() != 0, self.win.wo_rnu() != 0);
+        let (nu, rnu) = (self.win.wo_nu(), self.win.wo_rnu());
         if !(nu || rnu) || get_vim_var_nr(Vv::Virtnum) != 0 {
             return Value::default();
         }

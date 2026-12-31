@@ -97,12 +97,12 @@ fn curs_columns_win(win: Win, may_scroll: bool) {
         // No room for text: put the cursor in the last column of the window,
         // and without 'wrap' on the last non-empty line.
         win.set_w_wcol(win.w_view_width() - 1);
-        win.set_w_wrow(if win.wo_wrap() != 0 {
+        win.set_w_wrow(if win.wo_wrap() {
             win.w_view_height() - 1
         } else {
             win.w_view_height() - 1 - win.w_empty_rows()
         });
-    } else if win.wo_wrap() != 0 && win.w_view_width() != 0 {
+    } else if win.wo_wrap() && win.w_view_width() != 0 {
         width2 = width1 + win.col_off2();
         let (wcol, wrow, subbed) = arith::wrap_cursor_cell(
             win.w_wcol(),
@@ -207,7 +207,7 @@ fn curs_columns_win(win: Win, may_scroll: bool) {
         if win.w_grid().target.is_some() && win.w_redr_type() < UPD_NOT_VALID {
             win.scroll_grid_lines(scrolled);
         }
-    } else if win.wo_sms() == 0 {
+    } else if !win.wo_sms() {
         win.set_w_skipcol(ColNr::ZERO);
     }
     if prev_skipcol != win.w_skipcol() {
@@ -288,7 +288,7 @@ pub fn textpos2screenpos(win: Win, pos: &mut Pos, local: bool) -> (c_int, c_int,
             let width = win.w_view_width() - off + win.col_off2();
             let mut row_vcol = win.w_leftcol();
             // Long line wrapping, adjusting the row.
-            if win.wo_wrap() != 0 && col >= ColNr::new(win.w_view_width()) && width > 0 {
+            if win.wo_wrap() && col >= ColNr::new(win.w_view_width()) && width > 0 {
                 let rowoff = if visible_row {
                     arith::wrap_rowoff(col, win.w_view_width(), width)
                 } else {

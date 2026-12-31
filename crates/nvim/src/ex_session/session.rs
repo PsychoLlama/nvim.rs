@@ -193,7 +193,7 @@ fn put_buffer_list(out: &mut SessionFile, only_save_windows: bool) -> Written {
             && !(buf.b_help() && !opts.has(OPT_SSOP_FLAG_HELP))
             && !(buf_is_terminal(Some(buf)) && !opts.has(OPT_SSOP_FLAG_TERMINAL))
             && !buf.read().name.is_unnamed()
-            && buf.b_p_bl() != 0;
+            && buf.b_p_bl();
         if wanted {
             let lnum = first_wininfo_lnum(buf).map_or(1, int64_t::from);
             out.write(format_args!("badd +{lnum} "))?;
@@ -214,7 +214,7 @@ fn put_buffer_dirs(out: &mut SessionFile, only_save_windows: bool) -> Written {
             continue;
         };
         if buf.read().name.is_unnamed()
-            || buf.b_p_bl() == 0
+            || !buf.b_p_bl()
             || (only_save_windows && buf.b_nwindows() == 0)
             || (buf.b_help() && !opts.has(OPT_SSOP_FLAG_HELP))
             || (buf_is_terminal(Some(buf)) && !opts.has(OPT_SSOP_FLAG_TERMINAL))

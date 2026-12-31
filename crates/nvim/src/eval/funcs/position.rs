@@ -188,7 +188,7 @@ pub fn f_line(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
                 // and 'splitkeep' decides whether that is allowed to scroll
                 // it. Diff-mode windows are always exempt because their
                 // scroll is bound to this one's.
-                let both_diff = wp.wo_diff() != 0 && Win::current().wo_diff() != 0;
+                let both_diff = wp.wo_diff() && Win::current().wo_diff();
                 if P_SPK.first_byte() != b'c' || both_diff {
                     SKIP_UPDATE_TOPLINE.set(true);
                 }

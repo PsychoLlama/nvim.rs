@@ -157,7 +157,7 @@ impl Closing {
             } else {
                 win.frame().fr_parent()
             },
-            had_diffmode: win.wo_diff() != 0,
+            had_diffmode: win.wo_diff(),
             help_window: false,
             quickfix_window: false,
             other_buffer: false,
@@ -278,7 +278,7 @@ impl Closing {
         // valid too.
         if was_current {
             wp.make_current();
-            if wp.wo_pvw() != 0 || buf_is_quickfix(wp.buffer_or_none()) {
+            if wp.wo_pvw() || buf_is_quickfix(wp.buffer_or_none()) {
                 wp = away_from_preview(wp);
             }
             Win::current().buffer().make_current();
@@ -359,7 +359,7 @@ impl Closing {
         // If the window had 'diff' set and only one window with 'diff' is left
         // in the tab page, and "closeoff" is in 'diffopt', run ":diffoff!".
         if diffopt_closeoff() && self.had_diffmode && self.prev_curtab.is_current() {
-            let diffcount = windows().filter(|w| w.wo_diff() != 0).count();
+            let diffcount = windows().filter(|w| w.wo_diff()).count();
             if diffcount == 1 {
                 run_cmd(c"diffoff!");
             }
@@ -485,7 +485,7 @@ fn away_from_preview(window: Win) -> Win {
         }
         let hidden =
             window.w_floating() && (window.read().w_config.hide || !window.config_focusable());
-        if window.wo_pvw() == 0 && !buf_is_quickfix(window.buffer_or_none()) && !hidden {
+        if !window.wo_pvw() && !buf_is_quickfix(window.buffer_or_none()) && !hidden {
             window.make_current();
             return window;
         }

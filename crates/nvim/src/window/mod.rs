@@ -194,7 +194,7 @@ pub(crate) fn check_can_set_curbuf_forceit(forceit: bool) -> Result<(), WinError
 /// Whether the current window's `'winfixbuf'` lets another buffer in, saying
 /// so if it does not.
 pub(crate) fn winfixbuf_allows() -> Result<(), WinError> {
-    if Win::current().wo_wfb() != 0 {
+    if Win::current().wo_wfb() {
         return Err(err(WinError::WinFixBuf));
     }
     Ok(())

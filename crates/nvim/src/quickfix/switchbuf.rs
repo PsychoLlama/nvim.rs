@@ -112,8 +112,8 @@ fn qf_open_new_file_win(ll_ref: Option<QfId>) -> Result<(), Failed> {
     // Do not split again for the next entry.
     P_SWB.clear();
     SWB_FLAGS.set(0);
-    Win::current().set_wo_scb(c_int::from(false));
-    Win::current().set_wo_crb(c_int::from(false));
+    Win::current().set_wo_scb(false);
+    Win::current().set_wo_crb(false);
     if let Some(ll_ref) = ll_ref {
         // The new window shows the location list window's list.
         Win::current().set_location_list(ll_ref.stack());
@@ -174,7 +174,7 @@ fn qf_goto_win_with_qfl_file(qf_fnum: Option<Handle>) {
         win = prev_window(win);
         if win.is_quickfix_window() {
             let last = crate::winlayer::prev_window()
-                .filter(|p| win_valid(p.id()) && p.wo_wfb() == 0)
+                .filter(|p| win_valid(p.id()) && !p.wo_wfb())
                 .filter(|_| SWB_FLAGS.get() & OPT_SWB_FLAG_USELAST as c_uint != 0);
             win = if let Some(last) = last {
                 last
@@ -191,7 +191,7 @@ fn qf_goto_win_with_qfl_file(qf_fnum: Option<Handle>) {
             };
             break;
         }
-        if altwin.is_none() && win.wo_pvw() == 0 && win.wo_wfb() == 0 && is_normal_buffer(win) {
+        if altwin.is_none() && !win.wo_pvw() && !win.wo_wfb() && is_normal_buffer(win) {
             altwin = Some(win);
         }
     }

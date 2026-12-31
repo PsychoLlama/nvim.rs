@@ -736,8 +736,8 @@ fn goto_match(
             }
             // RESET_BINDING: a new window does not inherit
             // 'scrollbind'/'cursorbind'.
-            Win::current().set_wo_scb(0);
-            Win::current().set_wo_crb(0);
+            Win::current().set_wo_scb(false);
+            Win::current().set_wo_crb(false);
         }
         if walk.files.depth() == -1 {
             // The match is in the current file.

@@ -116,7 +116,7 @@ fn esc_leaves_insert(at: &mut CursorAt) -> bool {
                 win.set_w_wcol(win.w_wcol() - 1);
                 col = win.cursor().col() - 1;
             }
-        } else if win.wo_wrap() != 0 && win.w_wrow() != 0 {
+        } else if win.wo_wrap() && win.w_wrow() != 0 {
             win.set_w_wrow(win.w_wrow() - 1);
             win.set_w_wcol(win.w_view_width() - 1);
             col = win.cursor().col() - 1;

@@ -161,16 +161,16 @@ fn skip(buffer: Buf, arg: &CStr, forceit: c_int) -> bool {
     let loaded = buffer.ml().is_open();
     let alt_fnum = Win::current().w_alt_fnum();
 
-    buffer.b_p_bl() == 0 && forceit == 0 && !has_flag(arg, b'u')
-        || has_flag(arg, b'u') && buffer.b_p_bl() != 0
+    !buffer.b_p_bl() && forceit == 0 && !has_flag(arg, b'u')
+        || has_flag(arg, b'u') && buffer.b_p_bl()
         || has_flag(arg, b'+')
             && (buffer.b_flags().has(BufFlags::READERR) || !buf_is_changed(buffer))
         || has_flag(arg, b'a') && (!loaded || buffer.b_nwindows() == 0)
         || has_flag(arg, b'h') && (!loaded || buffer.b_nwindows() != 0)
         || has_flag(arg, b'R') && (!is_terminal || !job_running)
         || has_flag(arg, b'F') && (!is_terminal || job_running)
-        || has_flag(arg, b'-') && buffer.b_p_ma() != 0
-        || has_flag(arg, b'=') && buffer.b_p_ro() == 0
+        || has_flag(arg, b'-') && buffer.b_p_ma()
+        || has_flag(arg, b'=') && !buffer.b_p_ro()
         || has_flag(arg, b'x') && !buffer.b_flags().has(BufFlags::READERR)
         || has_flag(arg, b'%') && buffer.raw() != Buf::current_raw()
         || has_flag(arg, b'#')
@@ -200,9 +200,9 @@ fn show(buffer: Buf, by_time: bool, name: &XString) {
     } else {
         b' '
     };
-    let mut ro_char = if buffer.b_p_ma() == 0 {
+    let mut ro_char = if !buffer.b_p_ma() {
         b'-'
-    } else if buffer.b_p_ro() != 0 {
+    } else if buffer.b_p_ro() {
         b'='
     } else {
         b' '
@@ -219,7 +219,7 @@ fn show(buffer: Buf, by_time: bool, name: &XString) {
         msg_put_ascii(b'\n');
     }
 
-    let listed = if buffer.b_p_bl() != 0 { b' ' } else { b'u' };
+    let listed = if buffer.b_p_bl() { b' ' } else { b'u' };
     let current = if buffer.raw() == Buf::current_raw() {
         b'%'
     } else if Win::current().w_alt_fnum() == Some(buffer.handle()) {
@@ -318,7 +318,7 @@ pub fn fileinfo(fullname: c_int, shorthelp: c_int, dont_truncate: bool) {
         ),
         note(buf.b_flags().has(BufFlags::NEW) && !dontwrite, c"[New]"),
         note(buf.b_flags().has(BufFlags::READERR), c"[Read errors]"),
-        if buf.b_p_ro() != 0 {
+        if buf.b_p_ro() {
             if shortmess(ShmFlag::RO) {
                 gettext(c"[RO]")
             } else {
@@ -327,7 +327,7 @@ pub fn fileinfo(fullname: c_int, shorthelp: c_int, dont_truncate: bool) {
         } else {
             c""
         },
-        if modified || buf.b_flags().has(BufFlags::WRITE_MASK) || buf.b_p_ro() != 0 {
+        if modified || buf.b_flags().has(BufFlags::WRITE_MASK) || buf.b_p_ro() {
             c" "
         } else {
             c""

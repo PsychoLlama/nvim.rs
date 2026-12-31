@@ -199,7 +199,7 @@ fn put_alternate(out: &mut SessionFile, window: Win, opts: SessionOpts) -> Writt
     let restorable = alt.is_some_and(|b| {
         !b.read().name.is_unnamed()
             && b.read().name.shown().is_some_and(|name| !name.is_empty())
-            && b.b_p_bl() != 0
+            && b.b_p_bl()
     });
     let wanted = opts.is_session()
         && restorable
@@ -258,7 +258,7 @@ fn put_cursor(out: &mut SessionFile, window: Win) -> Written {
         return out.line(c"normal! 0");
     }
     let width = window.w_width();
-    if window.wo_wrap() == 0 && window.w_leftcol() > ColNr::ZERO && width > 0 {
+    if !window.wo_wrap() && window.w_leftcol() > ColNr::ZERO && width > 0 {
         let virtcol = i64::from(window.w_virtcol());
         out.write(format_args!(
             "let s:c = {} - (({} * winwidth(0) + {}) / {})\nif s:c > 0\n  exe 'normal! ' . s:c . '|zs' . {} . '|'\nelse\n",

@@ -816,7 +816,7 @@ fn report_recovery(error: c_int, recorded: &Recorded, fname_used: &CStr) {
     }
 
     msg_ext_set_kind(c"wmsg");
-    if Buf::current().b_changed() != 0 {
+    if Buf::current().b_changed() {
         tell(
             c"Recovery completed. You should check if everything is OK.",
             0,

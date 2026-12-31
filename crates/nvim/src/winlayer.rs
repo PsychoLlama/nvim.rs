@@ -816,10 +816,10 @@ mod tests {
         let win = bare_window();
         win.set_w_buffer(buffer);
         let registered = self::buffer(buffer.handle()).expect("a registered buffer");
-        registered.set_b_changed(1);
-        assert_eq!(win.buffer().b_changed(), 1);
-        win.buffer().set_b_p_ma(1);
-        assert_eq!(buffer.b_p_ma(), 1);
+        registered.set_b_changed(true);
+        assert!(win.buffer().b_changed());
+        win.buffer().set_b_p_ma(true);
+        assert!(buffer.b_p_ma());
         assert_eq!(win.buffer_or_none(), Some(registered));
         win.set_w_buffer(Buf::NULL);
         assert_eq!(win.buffer_or_none(), None);

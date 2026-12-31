@@ -168,7 +168,7 @@ fn escape_k_special(src: &[u8]) -> Option<Vec<u8>> {
 
 /// `:startinsert`, `:startreplace` and `:startgreplace`.
 pub(crate) fn ex_startinsert(excmd: &mut ExArg) {
-    if Buf::current().b_p_ma() == 0 && Buf::current().terminal().is_none() {
+    if !Buf::current().b_p_ma() && Buf::current().terminal().is_none() {
         emsg(gettext(E_MODIFIABLE));
         return;
     }

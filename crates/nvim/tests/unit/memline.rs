@@ -125,7 +125,7 @@ impl Swapped {
         // SAFETY: a buffer just created, with no memline yet. `b_p_swf` is
         // what `ml_open_file` refuses on, and a buffer made outside the
         // usual `:edit` path has not been given the option's value.
-        buf.set_b_p_swf(1);
+        buf.set_b_p_swf(true);
         ml_open(buf).expect("a memline");
         ml_open_file(buf);
         // Appending after line `n` puts each line at the end in turn.
@@ -398,7 +398,7 @@ fn a_modified_buffer_marks_its_swap_file_dirty() {
     // changed is what `changed_internal` does for a real edit; `ml_setflags`
     // is what carries that into block zero, and `ml_preserve` writes it.
     unsafe {
-        (*swapped.buf).b_changed = 1;
+        (*swapped.buf).b_changed = true;
         neovim::memline::ml_setflags(Buf::new(swapped.buf));
         ml_preserve(Buf::new(swapped.buf), false, true);
     }

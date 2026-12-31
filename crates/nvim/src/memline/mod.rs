@@ -230,10 +230,10 @@ static PROC_RUNNING: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
 /// No swap file is created here; [`ml_open_file`] does that later.
 pub fn ml_open(buffer: Buf) -> Result<(), Failed> {
     if cmdmod_has(CmdModFlags::NOSWAPFILE) {
-        buffer.set_b_p_swf(0);
+        buffer.set_b_p_swf(false);
     }
     // A swap file may still be opened later, when 'updatecount' is set.
-    buffer.set_b_may_swap(buffer.terminal().is_none() && p_uc() != 0 && buffer.b_p_swf() != 0);
+    buffer.set_b_may_swap(buffer.terminal().is_none() && p_uc() != 0 && buffer.b_p_swf());
 
     let opened = buffer.ml().open(SwapMessages);
     if let Err(WrongBlock(nr)) = opened {
@@ -267,7 +267,7 @@ fn fill_block_zero(buffer: Buf) {
     b0.set_page_size(page_size);
     drop(held);
 
-    let changed = buffer.b_changed() != 0;
+    let changed = buffer.b_changed();
     let fileformat = get_fileformat(buffer) + 1;
     let mut held = buffer.ml();
     let mut b0 = ZeroBlock(held.page_mut(id));
@@ -306,7 +306,7 @@ fn fill_block_zero(buffer: Buf) {
 /// Open a swap file for every buffer that could use one.
 pub fn ml_open_files() {
     for buf in buffers() {
-        if buf.b_p_ro() == 0 || buf.b_changed() != 0 {
+        if !buf.b_p_ro() || buf.b_changed() {
             ml_open_file(buf);
         }
     }
@@ -321,7 +321,7 @@ pub fn ml_open_file(buffer: Buf) {
         .ml()
         .try_memfile()
         .is_none_or(|memfile| memfile.has_file())
-        || buffer.b_p_swf() == 0
+        || !buffer.b_p_swf()
         || cmdmod_has(CmdModFlags::NOSWAPFILE)
         || buffer.terminal().is_some()
     {
@@ -384,7 +384,7 @@ pub fn check_need_swap(newfile: bool) {
     // The swap dialog may prompt, and the user has to see it; E325 may
     // reset this again.
     let _loud = Allow::messages();
-    if Buf::current().b_may_swap() && (Buf::current().b_p_ro() == 0 || !newfile) {
+    if Buf::current().b_may_swap() && (!Buf::current().b_p_ro() || !newfile) {
         ml_open_file(Buf::current());
     }
 }

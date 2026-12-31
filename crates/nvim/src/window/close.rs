@@ -297,7 +297,7 @@ pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> 
     // When a quickfix or location list window is closed and its buffer is shown
     // in only one window, unlist the buffer.
     if buf_is_quickfix(Some(buf)) && buf.b_nwindows() == 1 {
-        buf.set_b_p_bl(0);
+        buf.set_b_p_bl(false);
     }
     // Close the link to the buffer.
     let bufref = BufRef::of(Buf::current());
@@ -370,7 +370,7 @@ fn close_all_others(message: bool, forceit: bool, ignore_pinned: bool) {
     }
 
     // Only a window that was meant to close says something stayed open.
-    let has_non_pinned = windows().any(|wp| !wp.is_current() && wp.wo_wp() == 0);
+    let has_non_pinned = windows().any(|wp| !wp.is_current() && !wp.wo_wp());
     if message && FIRSTWIN.get() != LASTWIN.get() && has_non_pinned {
         err(WinError::OtherWindowChanged);
     }
@@ -401,7 +401,7 @@ fn close_other(
         old_curwin.buffer().make_current();
     }
     // Don't close the current window, or a pinned one.
-    if wp.is_current() || (wp.wo_wp() != 0 && !ignore_pinned) {
+    if wp.is_current() || (wp.wo_wp() && !ignore_pinned) {
         return Walk::Next;
     }
     // autocommands messed this one up

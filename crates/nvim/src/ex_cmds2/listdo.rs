@@ -136,7 +136,7 @@ fn leave_winfixbuf(list: ListDo, forceit: bool) -> Result<(), Failed> {
     // `:windo` and `:tabdo` only visit existing windows and tab pages; they
     // don't change the current window's buffer, so they need not escape a
     // 'winfixbuf' window with a split (vim 9.2.0702).
-    if Win::current().wo_wfb() == 0 || matches!(list, ListDo::Windows | ListDo::Tabs) {
+    if !Win::current().wo_wfb() || matches!(list, ListDo::Windows | ListDo::Tabs) {
         return Ok(());
     }
     if list == (ListDo::Quickfix { location: true }) && !forceit {
@@ -144,13 +144,13 @@ fn leave_winfixbuf(list: ListDo, forceit: bool) -> Result<(), Failed> {
         emsg(E_WINFIXBUF);
         return Err(Failed);
     }
-    if let Some(prev) = prev_window().filter(|p| win_valid(p.id()) && p.wo_wfb() == 0) {
+    if let Some(prev) = prev_window().filter(|p| win_valid(p.id()) && !p.wo_wfb()) {
         win_goto(prev);
     }
-    if Win::current().wo_wfb() != 0 {
+    if Win::current().wo_wfb() {
         // The new window is 'nowinfixbuf' and becomes the current one.
         let _ = win_split(0, 0);
-        if Win::current().wo_wfb() != 0 {
+        if Win::current().wo_wfb() {
             // Autocommands set 'winfixbuf', or sent us to another window
             // that has it set, or the split failed. Give up.
             emsg(E_WINFIXBUF);
@@ -195,7 +195,7 @@ fn listdo_walk(excmd: &mut ExArg, list: ListDo) {
         ListDo::Buffers => {
             // Advance to the first listed buffer after "eap->line1".
             let mut cur = first_buffer();
-            let unlisted = |b: &Buf| b.handle().get() < excmd.number1 || b.b_p_bl() == 0;
+            let unlisted = |b: &Buf| b.handle().get() < excmd.number1 || !b.b_p_bl();
             while let Some(b) = cur.filter(unlisted) {
                 if b.handle().get() > excmd.number2 {
                     cur = None;
@@ -281,7 +281,7 @@ fn listdo_walk(excmd: &mut ExArg, list: ListDo) {
                 // Remember the number of the next listed buffer, in case
                 // ":bwipe" is used or autocommands do something strange.
                 next_fnum = core::iter::successors(Buf::current().next(), |b| b.next())
-                    .find(|b| b.b_p_bl() != 0)
+                    .find(|b| b.b_p_bl())
                     .map_or(-1, |b| b.handle().get());
             }
             ListDo::Quickfix { .. } => {}
@@ -327,7 +327,7 @@ fn listdo_walk(excmd: &mut ExArg, list: ListDo) {
                     // The cursor may have moved.
                     Win::current().validate_cursor();
                     // Required when 'scrollbind' has been set.
-                    if Win::current().wo_scb() != 0 {
+                    if Win::current().wo_scb() {
                         do_check_scrollbind(true);
                     }
                 }

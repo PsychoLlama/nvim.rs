@@ -308,7 +308,7 @@ impl ExArg<'_> {
                     }
                 }
             } else if READONLYMODE.get() && Buf::current().b_nwindows() == 1 {
-                Buf::current().set_b_p_ro(1);
+                Buf::current().set_b_p_ro(true);
             }
             READONLYMODE.set(saved_readonly);
         } else {

@@ -56,12 +56,12 @@ pub(crate) fn do_check_scrollbind(check: bool) {
 
     let win = Win::current();
     let vtopline = get_vtopline(win);
-    if check && win.wo_scb() != 0 {
+    if check && win.wo_scb() {
         if DID_SYNCBIND.get() {
             // `:syncbind` has just set every bound window itself.
             DID_SYNCBIND.set(false);
         } else if OLD_CURWIN.get() == Some(win.id()) {
-            if (win.buffer().try_id() == OLD_BUF.get() || win.wo_diff() != 0)
+            if (win.buffer().try_id() == OLD_BUF.get() || win.wo_diff())
                 && (LineNr::new(vtopline) != OLD_VTOPLINE.get()
                     || win.w_leftcol() != OLD_LEFTCOL.get())
             {
@@ -94,7 +94,7 @@ pub(crate) fn check_scrollbind(vtopline_diff: i32, leftcol_diff: c_int) {
     let tgt_leftcol = old_curwin.w_leftcol();
     // Two windows in diff mode are always bound vertically; otherwise
     // 'scrollopt' says so.
-    let want_ver = old_curwin.wo_diff() != 0
+    let want_ver = old_curwin.wo_diff()
         || (p_sbo(|value| value.to_bytes().contains(&b'v')) && vtopline_diff != 0);
     let want_hor = p_sbo(|value| value.to_bytes().contains(&b'h'))
         && (leftcol_diff != 0 || vtopline_diff != 0);
@@ -106,9 +106,9 @@ pub(crate) fn check_scrollbind(vtopline_diff: i32, leftcol_diff: c_int) {
     for win in windows() {
         win.make_current();
         win.buffer().make_current();
-        if win != old_curwin && win.wo_scb() != 0 {
+        if win != old_curwin && win.wo_scb() {
             if want_ver {
-                if old_curwin.wo_diff() != 0 && win.wo_diff() != 0 {
+                if old_curwin.wo_diff() && win.wo_diff() {
                     // Both windows are live for this walk.
                     diff_set_topline(old_curwin, win);
                 } else {

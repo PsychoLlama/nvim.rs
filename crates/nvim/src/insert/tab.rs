@@ -118,7 +118,7 @@ pub(crate) fn ins_tab() -> bool {
             || (tabstops(StopList::Tab) == 0
                 && Buf::current().b_p_ts() != OptInt::from(sw_value())));
     let soft_tab = tabstops(StopList::SoftTab) != 0 || get_sts_value() != 0;
-    if Buf::current().b_p_et() == 0 && !smart_tab && !soft_tab {
+    if !Buf::current().b_p_et() && !smart_tab && !soft_tab {
         // Nothing special: insert TAB like a normal character.
         return true;
     }
@@ -164,7 +164,7 @@ pub(crate) fn ins_tab() -> bool {
     }
 
     // With 'expandtab' off, put TABs back where the spaces will do.
-    if Buf::current().b_p_et() == 0
+    if !Buf::current().b_p_et()
         && (tabstops(StopList::SoftTab) > 0 || get_sts_value() > 0 || (p_sta() && ind))
     {
         tab_spaces_to_tabs();
@@ -206,7 +206,7 @@ fn tab_spaces_to_tabs() {
     // 'list' changes what a TAB is worth; unless 'cpoptions' has `L`, it
     // must not be allowed to.
     if !cpo_has(CpoFlag::LISTWM) {
-        Win::current().set_wo_list(0);
+        Win::current().set_wo_list(false);
     }
 
     // Find the first white character of the run.

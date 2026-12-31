@@ -224,7 +224,7 @@ fn classify(pos: MousePos, win: Win) -> bool {
 /// Whether the column is inside the window's `'statuscolumn'`, which sits on
 /// the right in a 'rightleft' window.
 fn in_statuscolumn(pos: MousePos, win: Win) -> bool {
-    if win.wo_rl() != 0 {
+    if win.wo_rl() {
         pos.col >= win.w_view_width() - win.col_off()
     } else {
         pos.col < win.col_off()
@@ -288,7 +288,7 @@ fn enter_window(
 
     // Before jumping to another buffer, or moving the cursor for a left
     // click, stop Visual mode.  `old_curwin` is still the current window here.
-    let past_columns = if win.wo_rl() != 0 {
+    let past_columns = if win.wo_rl() {
         pos.col < win.w_view_width() - fdc
     } else {
         pos.col >= fdc

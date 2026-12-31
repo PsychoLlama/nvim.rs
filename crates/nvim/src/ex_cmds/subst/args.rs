@@ -310,7 +310,7 @@ pub(super) fn parse_sub(
     };
 
     // Substitution is not allowed in a non-'modifiable' buffer.
-    if !SUB_FLAGS.with(|flags| flags.do_count) && Buf::current().b_p_ma() == 0 {
+    if !SUB_FLAGS.with(|flags| flags.do_count) && !Buf::current().b_p_ma() {
         return Err(SubError::NotModifiable);
     }
 

@@ -160,7 +160,7 @@ pub(crate) fn draw_window_lines(
         // The window has been drawn with both the old and the new cursor
         // line, so the remembered one can move.
         window.set_w_last_cursorline(window.w_cursorline());
-        window.set_w_last_cursor_lnum_rnu(if window.wo_rnu() != 0 {
+        window.set_w_last_cursor_lnum_rnu(if window.wo_rnu() {
             window.cursor().lnum()
         } else {
             LineNr::ZERO
@@ -279,7 +279,7 @@ fn draw_one_line(
 
     // Folded lines are drawn as one line for all of them. The cursor line's
     // fold info was computed once, before the walk.
-    let foldinfo = if window.wo_cul() != 0 && w.lnum == window.cursor().lnum() {
+    let foldinfo = if window.wo_cul() && w.lnum == window.cursor().lnum() {
         cursorline_fi
     } else {
         fold_info(window, w.lnum)
@@ -607,14 +607,14 @@ fn skip_one_line(
     spv: &mut SpellVars,
 ) {
     let size = c_int::from(window.read().w_lines[as_index(w.idx)].wl_size);
-    let numbers_moved = (window.wo_nu() != 0
+    let numbers_moved = (window.wo_nu()
         && rg.mod_top != LineNr::ZERO
         && w.lnum >= rg.mod_bot
         && buffer.b_mod_set()
         && buffer.b_mod_xlines() != 0)
-        || (window.wo_rnu() != 0 && window.w_last_cursor_lnum_rnu() != window.cursor().lnum());
+        || (window.wo_rnu() && window.w_last_cursor_lnum_rnu() != window.cursor().lnum());
     if numbers_moved {
-        let info = if window.wo_cul() != 0 && w.lnum == window.cursor().lnum() {
+        let info = if window.wo_cul() && w.lnum == window.cursor().lnum() {
             cursorline_fi
         } else {
             fold_info(window, w.lnum)
@@ -831,7 +831,7 @@ pub fn win_draw_end(
                     win_hl_attr(window, HLF_SC),
                 );
             }
-            if (window.wo_nu() != 0 || window.wo_rnu() != 0) && !cpo_has(CpoFlag::NUMCOL) {
+            if (window.wo_nu() || window.wo_rnu()) && !cpo_has(CpoFlag::NUMCOL) {
                 let width = number_width(window) + 1;
                 n = grid_line_fill(
                     n,
@@ -849,7 +849,7 @@ pub fn win_draw_end(
         }
         grid_line_clear_end(n, view_width, win_bg_attr(window), attr);
 
-        if window.wo_rl() != 0 {
+        if window.wo_rl() {
             grid_line_mirror(view_width);
         }
         grid_line_flush();

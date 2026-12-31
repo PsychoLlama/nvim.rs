@@ -202,11 +202,7 @@ fn write_tree(bi: &mut BufInfo, buffer: Buf, hash: &[u8; UNDO_HASH_SIZE as usize
     let mut write_ok = bi.write_bytes(UF_HEADER_END_MAGIC as uintmax_t, 2);
     // 'fsync' asks for the bytes to be on the disk before we call the
     // write done.
-    let fsync_wanted = if buffer.b_p_fs() >= 0 {
-        buffer.b_p_fs() != 0
-    } else {
-        p_fs()
-    };
+    let fsync_wanted = buffer.b_p_fs().unwrap_or_else(p_fs);
     if fsync_wanted && !bi.sync() {
         write_ok = false;
     }

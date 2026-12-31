@@ -501,7 +501,7 @@ pub(crate) fn build_leader(
         };
 
         // The indent may have changed with the leader.
-        if Buf::current().b_p_ai() != 0 || do_si {
+        if Buf::current().b_p_ai() || do_si {
             newindent = Buf::current().indent_width(until_nul(&buf));
         }
 
@@ -574,7 +574,7 @@ pub(crate) fn indent_after_comment_end(
 ) -> c_int {
     if byte_at(saved_line, comment_end) != b'*'
         || byte_at(saved_line, comment_end + 1) != b'/'
-        || (Buf::current().b_p_ai() == 0 && !do_si)
+        || (!Buf::current().b_p_ai() && !do_si)
     {
         return newindent;
     }

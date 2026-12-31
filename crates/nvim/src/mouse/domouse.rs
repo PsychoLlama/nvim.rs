@@ -603,7 +603,7 @@ fn click_definition(landed: Landed, which_button: c_int, m_pos_flag: c_int, m_po
     } else if landed.winbar {
         ClickDefs::Winbar(win)
     } else {
-        if win.wo_rl() != 0 {
+        if win.wo_rl() {
             click_col = win.w_view_width() - click_col - 1;
         }
         // The row's definitions are filed under the `v:lnum`/`v:virtnum`

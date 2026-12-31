@@ -38,7 +38,7 @@ fn emsg_gettext(msg: &'static CStr) {
 /// Whether `:diffput` may write into `buffer` -- or the command is not
 /// `:diffput` at all, in which case nothing has to be modifiable.
 fn writable_target(buffer: Buf, cmdidx: CmdIdx) -> bool {
-    cmdidx != CmdIdx::diffput || buffer.b_p_ma() != 0
+    cmdidx != CmdIdx::diffput || buffer.b_p_ma()
 }
 
 /// `do` and `dp`: get or put the diff block under the cursor.
@@ -207,7 +207,7 @@ pub fn ex_diffgetput(excmd: &mut ExArg) {
     } else {
         (idx_other, idx_cur)
     };
-    let moved = if Buf::current().b_changed() == 0 {
+    let moved = if !Buf::current().b_changed() {
         change_warning(Buf::current(), 0);
         // The warning can run autocommands, which can move us.
         tp.diff_index(Buf::current()) != idx_to
@@ -239,7 +239,7 @@ pub fn ex_diffgetput(excmd: &mut ExArg) {
         // describe, so every window folding by `diff` is rebuilt.
         for wp in windows() {
             let by_diff = wp.read().w_onebuf_opt.wo_fdm.first_byte() == b'd';
-            if wp.wo_diff() != 0 && by_diff && wp.wo_fen() != 0 {
+            if wp.wo_diff() && by_diff && wp.wo_fen() {
                 fold_update_all(wp);
             }
         }

@@ -44,7 +44,7 @@ fn pum_selected_info() -> Option<XString> {
 /// dropped; empty lines anywhere else are kept.
 fn pum_preview_set_text(win: Win, info: &[u8]) -> (LineNr, c_int) {
     let buf = win.buffer();
-    buf.set_b_p_ma(1);
+    buf.set_b_p_ma(true);
 
     let mut line_count = 0usize;
     let mut max_width = 0;
@@ -58,7 +58,7 @@ fn pum_preview_set_text(win: Win, info: &[u8]) -> (LineNr, c_int) {
         // 'wrap' off while measuring: 'showbreak'/'linebreak' would
         // inflate the answer in a narrow window.
         let save_wrap = win.wo_wrap();
-        win.set_wo_wrap(0);
+        win.set_wo_wrap(false);
         max_width = max_width.max(win_linetabsize(win, LineNr::ZERO, line, ColNr::MAX));
         win.set_wo_wrap(save_wrap);
 
@@ -77,7 +77,7 @@ fn pum_preview_set_text(win: Win, info: &[u8]) -> (LineNr, c_int) {
         emsg(err.message_or_empty());
         err.clear();
     }
-    buf.set_b_p_ma(0);
+    buf.set_b_p_ma(false);
 
     (lnum, max_width)
 }
@@ -149,7 +149,7 @@ pub fn pum_set_info(selected: c_int, info: &[u8]) -> Option<Win> {
             // counters raised, as upstream does.
             let fresh = win_float_special(false, true, WinKind::Info).ok()?;
             fresh.set_w_topline(LineNr::ONE);
-            fresh.set_wo_wfb(1);
+            fresh.set_wo_wfb(true);
             fresh
         }
     };
@@ -258,7 +258,7 @@ fn pum_show_info(info: &[u8], repeat: c_int, use_float: bool, prev_selected: c_i
     drop(redraw_off);
     G_DO_TAGPREVIEW.set(0);
 
-    if Win::current().wo_pvw() != 0 || Win::current().w_kind() == WinKind::Info {
+    if Win::current().wo_pvw() || Win::current().w_kind() == WinKind::Info {
         let mut res = Ok(());
         if !resized
             && Buf::current().b_nwindows() == 1
@@ -321,8 +321,8 @@ fn pum_fill_info(
         }
     }
 
-    Buf::current().set_b_changed(0);
-    Buf::current().set_b_p_ma(0);
+    Buf::current().set_b_changed(false);
+    Buf::current().set_b_p_ma(false);
     if PUM_SELECTED.get() != prev_selected {
         Win::current().set_w_topline(LineNr::ONE);
     } else if Win::current().w_topline() > Buf::current().line_count() {

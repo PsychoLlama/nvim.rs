@@ -166,7 +166,7 @@ impl Win {
                 return refuse(E_MODELINE_NEEDS_MODELINEEXPR);
             }
             // A modeline must not undo what `:diffthis` set up.
-            if self.wo_diff() != 0 && (opt_idx == OPT_FOLDMETHOD || opt_idx == OPT_WRAP) {
+            if self.wo_diff() && (opt_idx == OPT_FOLDMETHOD || opt_idx == OPT_WRAP) {
                 return Err(Refusal::Skipped);
             }
         }

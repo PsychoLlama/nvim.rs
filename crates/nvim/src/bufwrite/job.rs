@@ -225,7 +225,7 @@ impl WriteJob {
         // With ":w!" over the current file, 'readonly' makes no sense; reset
         // it unless 'cpoptions' contains "Z".
         if req.forceit && self.mode.overwriting && !cpo_has(CpoFlag::KEEPRO) {
-            buf.set_b_p_ro(0);
+            buf.set_b_p_ro(false);
             NEED_MAKETITLE.set(true); // set the window title later
             status_redraw_all(); // redraw status lines later
         }
@@ -258,11 +258,7 @@ impl WriteJob {
             && self.mode.overwriting
             && !(EXITING.get() && self.backup.path.is_some())
         {
-            let fsync = if self.buf.b_p_fs() >= 0 {
-                self.buf.b_p_fs() != 0
-            } else {
-                p_fs()
-            };
+            let fsync = self.buf.b_p_fs().unwrap_or_else(p_fs);
             ml_preserve(self.buf, false, fsync);
             if GOT_INT.get() {
                 return Err(Abandon::RestoreBackup(Some(WriteError::Interrupted)));
@@ -434,12 +430,12 @@ impl WriteJob {
             // use "++bin", "++nobin" or 'binary'
             let write_bin = excmd
                 .and_then(|command| command.force_bin)
-                .unwrap_or(buf.b_p_bin() != 0);
+                .unwrap_or(buf.b_p_bin());
 
             let mut bom_chars = 0;
             // Skip the BOM when appending to a file that already existed: it
             // only means anything at the start.
-            if buf.b_p_bomb() != 0
+            if buf.b_p_bomb()
                 && !write_bin
                 && (!req.append || target.perm < 0)
                 && self.writer.stage_bom(fenc.to_bytes()) > 0
@@ -455,7 +451,7 @@ impl WriteJob {
                 }
             }
 
-            self.write_undo_file = buf.b_p_udf() != 0
+            self.write_undo_file = buf.b_p_udf()
                 && self.mode.overwriting
                 && !req.append
                 && !req.filtering

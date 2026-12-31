@@ -177,7 +177,7 @@ pub(crate) fn read_stdin() {
             let _ = do_cmdline_cmd(&cstr::owned(cmd.as_bytes()));
         }
     } else {
-        set_buflisted(1);
+        set_buflisted(true);
         let _ = open_buffer(has_stdin(), None, ReadFlags::NONE);
         if buf_is_empty(Buf::current()) && Buf::current().b_next().is_some() {
             let _ = do_cmdline_cmd(c"silent! bnext");
@@ -280,7 +280,7 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
             }
             // Ask, rather than print, if the swap file is in the way.
             SWAP_EXISTS_ACTION.set(SEA_DIALOG);
-            set_buflisted(1);
+            set_buflisted(true);
             let _ = open_buffer(false, None, ReadFlags::NONE);
 
             if SWAP_EXISTS_ACTION.get() == SEA_QUIT {
@@ -419,7 +419,7 @@ pub(crate) fn edit_buffers(parm: &MainParams) {
     } else {
         Win::current()
     };
-    while win.wo_pvw() != 0 {
+    while win.wo_pvw() {
         let Some(next) = win.next() else {
             win = first_win();
             break;

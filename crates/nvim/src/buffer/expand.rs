@@ -47,7 +47,7 @@ struct Found {
 /// Every buffer name matching `pat`, for command-line completion of
 /// `:buffer` and `:sbuffer`.
 pub(crate) fn buf_name_matches(pat: &CStr, options: WildOpts) -> Option<Vec<XString>> {
-    if options.has(BUF_DIFF_FILTER) && Win::current().wo_diff() == 0 {
+    if options.has(BUF_DIFF_FILTER) && !Win::current().wo_diff() {
         return None;
     }
 
@@ -64,7 +64,7 @@ pub(crate) fn buf_name_matches(pat: &CStr, options: WildOpts) -> Option<Vec<XStr
     let mut found: Vec<Found> = Vec::new();
     for buf in buffers() {
         // Skip unlisted buffers.
-        if buf.b_p_bl() == 0 {
+        if !buf.b_p_bl() {
             continue;
         }
         if options.has(BUF_DIFF_FILTER) {

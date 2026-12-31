@@ -288,7 +288,7 @@ fn numbered_window(nr: i32) -> Win {
 /// `:pclose` — close the preview window, wherever it is.
 pub(crate) fn ex_pclose(excmd: &mut ExArg) {
     for win in windows() {
-        if win.wo_pvw() != 0 {
+        if win.wo_pvw() {
             ex_win_close(c_int::from(excmd.forceit), win, None);
             break;
         }

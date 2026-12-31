@@ -219,13 +219,13 @@ pub fn check_secure() -> bool {
 ///
 /// Answers whether a preview window was created.
 pub fn prepare_tagpreview(undo_sync: bool, use_previewpopup: bool) -> bool {
-    if Win::current().wo_pvw() != 0 {
+    if Win::current().wo_pvw() {
         return false;
     }
     // If there is already a preview window open, use that one: the popup
     // when a popup is wanted, a split otherwise (f95bd73935, bf3d4210c3).
     for wp in windows() {
-        if wp.wo_pvw() == 0 {
+        if !wp.wo_pvw() {
             continue;
         }
         let other_kind = if use_previewpopup {
@@ -263,11 +263,11 @@ pub fn prepare_tagpreview(undo_sync: bool, use_previewpopup: bool) -> bool {
     {
         return false;
     }
-    Win::current().set_wo_pvw(1);
-    Win::current().set_wo_wfh(1);
-    Win::current().set_wo_scb(0);
-    Win::current().set_wo_crb(0);
-    Win::current().set_wo_diff(0);
+    Win::current().set_wo_pvw(true);
+    Win::current().set_wo_wfh(true);
+    Win::current().set_wo_scb(false);
+    Win::current().set_wo_crb(false);
+    Win::current().set_wo_diff(false);
     set_option_direct(
         OPT_FOLDCOLUMN,
         OptVal::static_string(c"0"),

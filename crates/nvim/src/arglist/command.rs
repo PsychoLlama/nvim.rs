@@ -166,8 +166,8 @@ pub fn do_argfile(excmd: &mut ExArg, argn: c_int) {
             return;
         }
         // RESET_BINDING: the new window scrolls and cursors on its own.
-        Win::current().set_wo_scb(c_int::from(false));
-        Win::current().set_wo_crb(c_int::from(false));
+        Win::current().set_wo_scb(false);
+        Win::current().set_wo_crb(false);
     } else if !can_leave_curbuf(argn, forceit) {
         return;
     }

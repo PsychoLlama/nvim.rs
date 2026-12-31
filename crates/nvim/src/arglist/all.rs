@@ -338,7 +338,7 @@ fn arg_all_open_windows(aall: &mut ArgAllState, count: c_int) {
         && buf_is_empty(Buf::current())
         && Buf::current().b_nwindows() == 1
         && Buf::current().read().name.full().is_none()
-        && Buf::current().b_changed() == 0;
+        && !Buf::current().b_changed();
     if tab_drop_empty_window {
         aall.use_firstwin = true;
     }

@@ -36,7 +36,7 @@ const W_READONLY: &CStr = c"W10: Warning: Changing a readonly file";
 /// change `CURBUF` or wipe the buffer: one wiped is not warned about (upstream
 /// read it after it was freed).
 pub fn change_warning(buffer: Buf, col: c_int) {
-    if buffer.b_did_warn() || curbuf_is_changed() || AUTOCMD_BUSY.get() || buffer.b_p_ro() == 0 {
+    if buffer.b_did_warn() || curbuf_is_changed() || AUTOCMD_BUSY.get() || !buffer.b_p_ro() {
         return;
     }
     let bufref = BufRef::of(buffer);
@@ -46,7 +46,7 @@ pub fn change_warning(buffer: Buf, col: c_int) {
         return;
     };
     buffer.set_b_ro_locked(buffer.b_ro_locked() - 1);
-    if buffer.b_p_ro() == 0 {
+    if !buffer.b_p_ro() {
         // An autocommand cleared 'readonly': nothing to warn about.
         return;
     }
@@ -86,7 +86,7 @@ pub fn change_warning(buffer: Buf, col: c_int) {
 /// buffer).
 pub fn changed(buffer: Buf) {
     let bufref = BufRef::of(buffer);
-    if buffer.b_changed() == 0 {
+    if !buffer.b_changed() {
         let save_msg_scroll = MSG_SCROLL.get();
 
         // May check the file out, and so change `CURBUF`.
@@ -135,8 +135,8 @@ pub fn changed(buffer: Buf) {
 ///
 /// Safe: [`Buf`] carries the only promise this needs, that the buffer is live.
 pub fn changed_internal(buffer: Buf) {
-    let was_changed = buffer.b_changed() != 0;
-    buffer.set_b_changed(c_int::from(true));
+    let was_changed = buffer.b_changed();
+    buffer.set_b_changed(true);
     ml_setflags(buffer);
     redraw_buf_status_later(buffer);
     REDRAW_TABLINE.set(true);
@@ -159,9 +159,9 @@ pub fn changed_internal(buffer: Buf) {
 /// The `b:changedtick` bump notifies the `b:` watchers, which may re-enter,
 /// but nothing here reads the buffer after it.
 pub fn unchanged(buffer: Buf, ff: bool, always_inc_changedtick: bool) {
-    if buffer.b_changed() != 0 || (ff && file_ff_differs(buffer, false)) {
-        let was_changed = buffer.b_changed() != 0;
-        buffer.set_b_changed(c_int::from(false));
+    if buffer.b_changed() || (ff && file_ff_differs(buffer, false)) {
+        let was_changed = buffer.b_changed();
+        buffer.set_b_changed(false);
         ml_setflags(buffer);
         if ff {
             save_file_ff(buffer);
@@ -228,12 +228,12 @@ pub fn file_ff_differs(buffer: Buf, ignore_empty: bool) -> bool {
     }
     // 'endofline' and 'endoffile' only matter with 'binary' set or
     // 'fixendofline' off: otherwise the writer normalises them anyway.
-    if (buffer.b_p_bin() != 0 || buffer.b_p_fixeol() == 0)
+    if (buffer.b_p_bin() || !buffer.b_p_fixeol())
         && (buffer.b_start_eof() != buffer.b_p_eof() || buffer.b_start_eol() != buffer.b_p_eol())
     {
         return true;
     }
-    if buffer.b_p_bin() == 0 && buffer.b_start_bomb() != buffer.b_p_bomb() {
+    if !buffer.b_p_bin() && buffer.b_start_bomb() != buffer.b_p_bomb() {
         return true;
     }
     match &buffer.read().b_start_fenc {

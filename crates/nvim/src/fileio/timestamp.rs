@@ -402,13 +402,7 @@ pub(crate) fn buf_check_timestamp(buffer: Buf) -> TimestampCheck {
         // explorer.
         if buffer.read().name.shown().is_some_and(dir_exists) {
             // Nothing to do.
-        } else if (if buffer.b_p_ar() >= 0 {
-            buffer.b_p_ar() != 0
-        } else {
-            p_ar()
-        }) && !buf_is_changed(buffer)
-            && file_info_ok
-        {
+        } else if buffer.b_p_ar().unwrap_or_else(p_ar) && !buf_is_changed(buffer) && file_info_ok {
             // If 'autoread' is set, the buffer has no changes and the file
             // still exists, reload the buffer. Use the buffer-local option
             // value if it was set, the global value otherwise.
@@ -493,7 +487,7 @@ pub(crate) fn buf_check_timestamp(buffer: Buf) -> TimestampCheck {
 
     if reload != Reload::No {
         buf_reload(buffer, orig_mode, reload == Reload::Detect);
-        if bufref.valid() && buffer.b_p_udf() != 0 && !buffer.read().name.full().is_none() {
+        if bufref.valid() && buffer.b_p_udf() && !buffer.read().name.full().is_none() {
             // Any existing undo file is unusable, write it now.
             let mut hash = [0u8; UNDO_HASH_SIZE as usize];
             u_compute_hash(buffer, &mut hash);

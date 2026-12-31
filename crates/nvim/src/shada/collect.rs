@@ -59,7 +59,7 @@ pub(crate) fn ignore_buf(buffer: Option<Buf>, removable_bufs: &RemovableBufs) ->
         return true;
     };
     b.read().name.full().is_none()
-        || (b.b_p_bl() == 0 && b.b_p_initialized())
+        || (!b.b_p_bl() && b.b_p_initialized())
         || buf_is_quickfix(Some(b))
         || buf_is_terminal(Some(b))
         || removable_bufs.contains(&b.raw().cast_const())
@@ -84,7 +84,7 @@ pub(crate) fn shada_get_buflist(removable_bufs: &RemovableBufs) -> ShadaEntry {
     let mut wanted = Vec::new();
     for buf in buffers() {
         if !ignore_buf(Some(buf), removable_bufs)
-            && buf.b_p_bl() != 0
+            && buf.b_p_bl()
             && max_bufs.is_none_or(|max| wanted.len() < max)
             && let Some(fname) = buf.read().name.full()
         {

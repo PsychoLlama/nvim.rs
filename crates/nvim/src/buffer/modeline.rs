@@ -81,7 +81,7 @@ fn at(line: &[u8], i: usize) -> u8 {
 pub fn do_modelines(flags: OptionSetFlags) {
     static ENTERED: GlobalCell<c_int> = GlobalCell::new(0);
 
-    if Buf::current().b_p_ml() == 0 {
+    if !Buf::current().b_p_ml() {
         return;
     }
     let mut nmlines = number_as_int(p_mls());
@@ -97,7 +97,7 @@ pub fn do_modelines(flags: OptionSetFlags) {
     let _entered = Depth::of(&ENTERED);
 
     let mut lnum: LineNr = LineNr::ONE;
-    while Buf::current().b_p_ml() != 0
+    while Buf::current().b_p_ml()
         && lnum <= Buf::current().line_count()
         && lnum <= LineNr::new(nmlines)
     {
@@ -108,7 +108,7 @@ pub fn do_modelines(flags: OptionSetFlags) {
     }
 
     lnum = Buf::current().line_count();
-    while Buf::current().b_p_ml() != 0
+    while Buf::current().b_p_ml()
         && lnum > LineNr::ZERO
         && lnum > LineNr::new(nmlines)
         && lnum > Buf::current().line_count() - nmlines

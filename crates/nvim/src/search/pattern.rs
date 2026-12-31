@@ -208,8 +208,8 @@ pub(crate) fn search_regcomp(
     };
     let text: &[u8] = &source;
 
-    let rightleft_reverse = Win::current().wo_rl() != 0
-        && Win::current().read().w_onebuf_opt.wo_rlc.first_byte() == b's';
+    let rightleft_reverse =
+        Win::current().wo_rl() && Win::current().read().w_onebuf_opt.wo_rlc.first_byte() == b's';
     COMPILED_PAT.set(Some(if rightleft_reverse {
         XString::from_vec(reversed_text(text))
     } else {
@@ -420,10 +420,7 @@ pub fn ignorecase(pat: &[u8]) -> bool {
 pub fn ignorecase_opt(pat: &[u8], ic_in: bool, scs: bool) -> bool {
     let mut ic = ic_in;
     // 'infercase' completion does its own case handling.
-    if ic
-        && !NO_SMARTCASE.get()
-        && scs
-        && !(ctrl_x_mode_not_default() && Buf::current().b_p_inf() != 0)
+    if ic && !NO_SMARTCASE.get() && scs && !(ctrl_x_mode_not_default() && Buf::current().b_p_inf())
     {
         ic = !pat_has_uppercase(pat);
     }
@@ -708,7 +705,7 @@ mod tests {
     fn compiled_rightleft(rlc: &str) -> XString {
         let _fixture = Fixture::new();
         let win = Win::current();
-        win.set_wo_rl(1);
+        win.set_wo_rl(true);
         win.edit().w_onebuf_opt.wo_rlc = Some(XString::from(rlc));
         let flags = CMDMOD.with(|c| c.cmod_flags);
         CMDMOD.with_mut(|c| c.cmod_flags |= CmdModFlags::KEEPPATTERNS);

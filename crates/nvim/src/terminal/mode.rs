@@ -57,7 +57,6 @@ use crate::types::{ColNr, LineNr, OptInt, Pos, WinOpt};
 use crate::ui::{ui_busy_stop, ui_cursor_shape, ui_flush};
 use crate::window::{may_trigger_win_scrolled_resized, win_valid};
 use crate::winlayer::{Buf, Win, WinId};
-use core::ffi::c_int;
 
 use super::input::{is_mouse_key, send_mouse_event, terminal_send_key};
 use super::refresh::{
@@ -94,7 +93,7 @@ pub(crate) struct TerminalState {
     /// forced, which is what upstream's null pointer said.
     pub save_w_p_culopt: Option<XString>,
     pub save_w_p_culopt_flags: uint8_t,
-    pub save_w_p_cuc: c_int,
+    pub save_w_p_cuc: bool,
     pub save_w_p_so: OptInt,
     pub save_w_p_siso: OptInt,
 }
@@ -111,7 +110,7 @@ impl TerminalState {
             save_w_p_cul: false,
             save_w_p_culopt: None,
             save_w_p_culopt_flags: 0,
-            save_w_p_cuc: 0,
+            save_w_p_cuc: false,
             save_w_p_so: 0,
             save_w_p_siso: 0,
         }
@@ -137,14 +136,14 @@ fn set_terminal_winopts(s: &mut TerminalState) {
     );
     let wp = Win::current();
     s.save_curwin = Some(wp.id());
-    s.save_w_p_cul = wp.wo_cul() != 0;
+    s.save_w_p_cul = wp.wo_cul();
     s.save_w_p_culopt = None;
     s.save_w_p_culopt_flags = wp.w_p_culopt_flags();
     s.save_w_p_cuc = wp.wo_cuc();
     s.save_w_p_so = wp.wo_so();
     s.save_w_p_siso = wp.wo_siso();
 
-    if wp.wo_cul() != 0 && u32::from(wp.w_p_culopt_flags()) & OPT_CULOPT_FLAG_NUMBER != 0 {
+    if wp.wo_cul() && u32::from(wp.w_p_culopt_flags()) & OPT_CULOPT_FLAG_NUMBER != 0 {
         if wp.read().w_onebuf_opt.wo_culopt.bytes() != b"number" {
             s.save_w_p_culopt = wp
                 .edit()
@@ -154,16 +153,16 @@ fn set_terminal_winopts(s: &mut TerminalState) {
         }
         wp.set_w_p_culopt_flags(OPT_CULOPT_FLAG_NUMBER.to_le_bytes()[0]);
     } else {
-        wp.set_wo_cul(0);
+        wp.set_wo_cul(false);
     }
-    wp.set_wo_cuc(0);
+    wp.set_wo_cuc(false);
     wp.set_wo_so(0 as OptInt);
     wp.set_wo_siso(0 as OptInt);
 
     if wp.wo_cuc() != s.save_w_p_cuc {
         wp.redraw_later(UPD_SOME_VALID);
-    } else if wp.wo_cul() != c_int::from(s.save_w_p_cul)
-        || (wp.wo_cul() != 0 && wp.w_p_culopt_flags() != s.save_w_p_culopt_flags)
+    } else if wp.wo_cul() != s.save_w_p_cul
+        || (wp.wo_cul() && wp.w_p_culopt_flags() != s.save_w_p_culopt_flags)
     {
         wp.redraw_later(UPD_VALID);
     }
@@ -191,7 +190,7 @@ fn put_back_winopts(s: &mut TerminalState, winopts: &mut WinOpt) {
     if s.save_w_p_culopt.is_some() {
         winopts.wo_culopt = s.save_w_p_culopt.take();
     }
-    winopts.wo_cul = c_int::from(s.save_w_p_cul);
+    winopts.wo_cul = s.save_w_p_cul;
     winopts.wo_cuc = s.save_w_p_cuc;
     winopts.wo_so = s.save_w_p_so;
     winopts.wo_siso = s.save_w_p_siso;
@@ -227,7 +226,7 @@ fn restore_saved_winopts(s: &mut TerminalState) {
     if win_valid(wp.id()) {
         if s.save_w_p_cuc != wp.wo_cuc() {
             wp.redraw_later(UPD_SOME_VALID);
-        } else if c_int::from(s.save_w_p_cul) != wp.wo_cul()
+        } else if s.save_w_p_cul != wp.wo_cul()
             || (s.save_w_p_cul && s.save_w_p_culopt_flags != wp.w_p_culopt_flags())
         {
             wp.redraw_later(UPD_VALID);
@@ -353,7 +352,7 @@ pub(super) fn terminal_check_cursor(term: Term) {
     }
     let off = if STATE.get() & MODE_TERMINAL != 0 {
         0
-    } else if win.wo_rl() != 0 {
+    } else if win.wo_rl() {
         1
     } else {
         -1

@@ -197,7 +197,7 @@ pub fn f_win_gettype(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
     };
     let kind = if is_ctx_win(wp) {
         c"autocmd"
-    } else if wp.wo_pvw() != 0 {
+    } else if wp.wo_pvw() {
         c"preview"
     } else if wp.w_floating() {
         c"popup"

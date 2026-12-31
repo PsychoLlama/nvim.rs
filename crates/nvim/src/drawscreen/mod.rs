@@ -554,14 +554,12 @@ fn draw_global_elements(redr_type: c_int) {
     // resets the 'statuscolumn' width estimate -- so it stays behind the
     // `w_redr_type` test, where upstream's `&&` puts it.
     if wp.w_redr_type() < UPD_NOT_VALID {
-        let nrwidth = if wp.wo_nu() != 0
-            || wp.wo_rnu() != 0
-            || wp.read().w_onebuf_opt.wo_stc.first_byte() != 0
-        {
-            number_width(wp)
-        } else {
-            0
-        };
+        let nrwidth =
+            if wp.wo_nu() || wp.wo_rnu() || wp.read().w_onebuf_opt.wo_stc.first_byte() != 0 {
+                number_width(wp)
+            } else {
+                0
+            };
         if wp.w_nrwidth() != nrwidth {
             wp.set_w_redr_type(UPD_NOT_VALID);
         }
@@ -651,7 +649,7 @@ pub fn setcursor_mayforce(window: Win, force: bool) {
 
     let mut row = window.w_wrow();
     let mut col = window.w_wcol();
-    if window.wo_rl() != 0 {
+    if window.wo_rl() {
         // With 'rightleft' and the cursor on a double-width character, the
         // cursor goes on its leftmost column.
         let mut lines = window.buffer().lines();
@@ -701,7 +699,7 @@ pub fn compute_foldcolumn(window: Win, col: c_int) -> c_int {
 pub fn number_width(window: Win) -> c_int {
     // With 'relativenumber' alone the largest number shown is the window
     // height (the cursor line shows "0"); otherwise it is the line count.
-    let largest = if window.wo_rnu() != 0 && window.wo_nu() == 0 {
+    let largest = if window.wo_rnu() && !window.wo_nu() {
         LineNr::new(window.w_view_height())
     } else {
         window.w_buffer().line_count()
@@ -718,8 +716,7 @@ pub fn number_width(window: Win) -> c_int {
         // expression's output.
         window.set_w_statuscol_line_count(LineNr::ZERO);
         window.set_w_nrwidth_width(
-            c_int::from(window.wo_nu() != 0 || window.wo_rnu() != 0)
-                * number_as_int(window.wo_nuw()),
+            c_int::from(window.wo_nu() || window.wo_rnu()) * number_as_int(window.wo_nuw()),
         );
         return window.w_nrwidth_width();
     }
@@ -777,7 +774,7 @@ pub fn conceal_cursor_line(window: Win) -> bool {
 /// When it is, moving the cursor within the window means redrawing both the old
 /// cursor line and the new one.
 pub fn win_cursorline_standout(window: Win) -> bool {
-    window.wo_cul() != 0
+    window.wo_cul()
         || (window == Win::current() && window.wo_cole() > 0 && !conceal_cursor_line(window))
 }
 
@@ -793,7 +790,7 @@ pub fn win_update_cursorline(window: Win, foldinfo: &mut FoldInfo) {
     } else {
         LineNr::ZERO
     });
-    if window.wo_cul() != 0 {
+    if window.wo_cul() {
         *foldinfo = fold_info(window, window.cursor().lnum());
         if foldinfo.fi_level != 0 && foldinfo.fi_lines > 0 {
             window.set_w_cursorline(foldinfo.fi_lnum);

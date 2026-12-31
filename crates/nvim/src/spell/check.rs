@@ -128,14 +128,12 @@ fn highlight(verdict: Verdict) -> Hlf {
 /// Whether spell checking is on for `window` and a language is actually loaded.
 pub fn spell_check_window(window: Win) -> bool {
     let syn = window.syntax().read();
-    window.wo_spell() != 0
-        && syn.spell.b_p_spl.first_byte() != 0
-        && !syn.spell.b_spell.langs.is_empty()
+    window.wo_spell() && syn.spell.b_p_spl.first_byte() != 0 && !syn.spell.b_spell.langs.is_empty()
 }
 
 /// Whether spell checking is *off* for `window`, giving an error if so.
 pub fn no_spell_checking(window: Win) -> bool {
-    if window.wo_spell() == 0
+    if !window.wo_spell()
         || window.syntax().read().spell.b_p_spl.first_byte() == 0
         || window.syntax().read().spell.b_spell.langs.is_empty()
     {

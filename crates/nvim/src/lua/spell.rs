@@ -47,9 +47,9 @@ fn spell_check_text(stack: &mut Stack) -> Result<c_int, Raise> {
     // spell.c insists 'spell' is on, so turn it on for the duration.
     let win = Win::current();
     let wo_spell_save = win.wo_spell();
-    if wo_spell_save == 0 {
+    if !wo_spell_save {
         let _ = parse_spelllang(win);
-        win.set_wo_spell(1);
+        win.set_wo_spell(true);
     }
     if win.syntax().read().spell.b_p_spl.first_byte() == 0 {
         emsg(gettext(E_NO_SPELL));

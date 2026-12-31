@@ -381,7 +381,7 @@ pub fn do_write(args: &mut ExArg) -> Result<(), Failed> {
 
     // After ":saveas fname" reset 'readonly'.
     if args.cmdidx == CmdIdx::saveas && retval.is_ok() {
-        Buf::current().set_b_p_ro(0);
+        Buf::current().set_b_p_ro(false);
         REDRAW_TABLINE.set(true);
     }
     // Change directories when the 'acd' option is set and the file name
@@ -460,8 +460,8 @@ fn saveas_exchange_names(alt_buf: Buf) -> bool {
     buf_name_changed(Buf::current());
     buf_autocmd(AutoEvent::BufFilePost, Buf::current());
     buf_autocmd(AutoEvent::BufFilePost, alt_buf);
-    if alt_buf.b_p_bl() == 0 {
-        alt_buf.set_b_p_bl(1);
+    if !alt_buf.b_p_bl() {
+        alt_buf.set_b_p_bl(true);
         buf_autocmd(AutoEvent::BufAdd, alt_buf);
     }
     // buffer changed, don't write the file
@@ -654,12 +654,12 @@ fn check_readonly(forceit: &mut bool, buffer: Buf) -> bool {
     let file = own_name(buffer.read().name.full());
     let file = file.as_deref().unwrap_or_default();
     let readonly =
-        !*forceit && (buffer.b_p_ro() != 0 || path_exists(file) && os_file_is_writable(file) == 0);
+        !*forceit && (buffer.b_p_ro() || path_exists(file) && os_file_is_writable(file) == 0);
     if !readonly {
         return false;
     }
 
-    let (is_ro, name) = (buffer.b_p_ro() != 0, own_name(buffer.read().name.shown()));
+    let (is_ro, name) = (buffer.b_p_ro(), own_name(buffer.read().name.shown()));
     if !confirming() || name.is_none() {
         if is_ro {
             emsg(gettext(E_READONLY));

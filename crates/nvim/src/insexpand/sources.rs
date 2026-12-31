@@ -41,7 +41,7 @@ pub(crate) fn ins_compl_dictionaries(dict_start: &[u8], pat: &CStr, flags: c_int
     if dict.is_empty() {
         // When 'dictionary' is empty and spell checking is enabled use
         // "spell".
-        if !thesaurus && Win::current().wo_spell() != 0 {
+        if !thesaurus && Win::current().wo_spell() {
             dict = b"spell";
         } else {
             return;
@@ -52,7 +52,7 @@ pub(crate) fn ins_compl_dictionaries(dict_start: &[u8], pat: &CStr, flags: c_int
 
     // If 'infercase' is set, don't use 'smartcase' here.
     let save_p_scs = p_scs();
-    if Buf::current().b_p_inf() != 0 {
+    if Buf::current().b_p_inf() {
         P_SCS.set(false);
     }
     complete_from_dictionaries(dict, pat, flags, thesaurus, &mut regmatch, &mut dir);
@@ -325,9 +325,9 @@ pub(crate) fn ins_compl_next_buf(mut buffer: Buf, flag: u8) -> Buf {
                 break;
             }
             let skip_buffer = if flag == b'U' {
-                buffer.b_p_bl() != 0
+                buffer.b_p_bl()
             } else {
-                buffer.b_p_bl() == 0 || !buffer.ml().is_open() != (flag == b'u')
+                !buffer.b_p_bl() || !buffer.ml().is_open() != (flag == b'u')
             };
             // Stop if we found a buffer that matches our criteria.
             if !skip_buffer && !buffer.b_scanned() {
@@ -559,7 +559,7 @@ pub(crate) fn get_next_default_completion(st: &mut InsComplNextState, start_pos:
 
     // If 'infercase' is set, don't use 'smartcase' here.
     let save_p_scs = p_scs();
-    if ins_buf.b_p_inf() != 0 {
+    if ins_buf.b_p_inf() {
         P_SCS.set(false);
     }
 

@@ -170,11 +170,11 @@ pub fn diff_buf_delete(buffer: Buf) {
 ///
 /// A buffer stays in the diff while *any* window still shows it in diff mode.
 pub fn diff_buf_adjust(win: Win) {
-    if win.wo_diff() != 0 {
+    if win.wo_diff() {
         diff_buf_add(win.buffer());
         return;
     }
-    if windows().any(|wp| wp.w_buffer() == win.w_buffer() && wp.wo_diff() != 0) {
+    if windows().any(|wp| wp.w_buffer() == win.w_buffer() && wp.wo_diff()) {
         return;
     }
     let tp = TabPage::current();

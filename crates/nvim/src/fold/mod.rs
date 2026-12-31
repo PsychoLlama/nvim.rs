@@ -182,7 +182,7 @@ impl Win {
 pub fn has_any_folding(win: Win) -> c_int {
     c_int::from(
         win.buffer().terminal().is_none()
-            && win.wo_fen() != 0
+            && win.wo_fen()
             // A multicursor replay treats every fold as open.
             && !mc_replaying()
             && (!foldmethod_is_manual(win) || !win.read().w_folds.is_empty()),

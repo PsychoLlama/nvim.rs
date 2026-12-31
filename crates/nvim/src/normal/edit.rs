@@ -161,7 +161,7 @@ pub(crate) fn nv_replace(cmd_arg: &mut CmdArg) {
     }
     // A tab that 'expandtab' or 'smarttab' would turn into spaces is
     // easier to get right by replaying the whole thing as `R<Tab><Esc>`.
-    if !literal && cmd_arg.nchar == Key::TAB && (Buf::current().b_p_et() != 0 || p_sta()) {
+    if !literal && cmd_arg.nchar == Key::TAB && (Buf::current().b_p_et() || p_sta()) {
         stuff_readbuf_number(cmd_arg.count1);
         stuff_readbuf_char(Key::ascii(b'R'));
         stuff_readbuf_char(Key::ascii(b'\t'));
@@ -252,7 +252,7 @@ pub(crate) fn nv_replace_mode(cmd_arg: &mut CmdArg) {
     if check_clear_op_quit(cmd_arg.op()) {
         return;
     }
-    if Buf::current().b_p_ma() == 0 {
+    if !Buf::current().b_p_ma() {
         emsg(gettext(E_MODIFIABLE));
         return;
     }
@@ -278,7 +278,7 @@ pub(crate) fn nv_vreplace(cmd_arg: &mut CmdArg) {
     if check_clear_op_quit(cmd_arg.op()) {
         return;
     }
-    if Buf::current().b_p_ma() == 0 {
+    if !Buf::current().b_p_ma() {
         emsg(gettext(E_MODIFIABLE));
         return;
     }
@@ -511,7 +511,7 @@ pub(crate) fn nv_edit(cmd_arg: &mut CmdArg) {
         return;
     }
     // A terminal buffer is not 'modifiable' and is still editable.
-    if Buf::current().b_p_ma() == 0 && Buf::current().terminal().is_none() {
+    if !Buf::current().b_p_ma() && Buf::current().terminal().is_none() {
         emsg(gettext(E_MODIFIABLE));
         clear_op(cmd_arg.op());
         return;
@@ -708,7 +708,7 @@ pub(crate) fn nv_put_opt(cmd_arg: &mut CmdArg, fix_indent: bool) {
             savereg = Some(copy_register(regname));
         }
         // The delete must not close or open folds under the selection.
-        win.set_wo_fen(0);
+        win.set_wo_fen(false);
         // The condition is upstream's; only the `.` register on a
         // charwise selection skips the delete.
         if !visual_active() || visual_mode().is_line() || regname != b'.' {
@@ -758,8 +758,8 @@ pub(crate) fn nv_put_opt(cmd_arg: &mut CmdArg, fix_indent: bool) {
         flags,
     );
     if was_visual {
-        if save_fen != 0 {
-            win.set_wo_fen(1);
+        if save_fen {
+            win.set_wo_fen(true);
         }
         // Leave `gv` naming what was just put.
         let value = Buf::current().b_op_start();

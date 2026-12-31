@@ -359,12 +359,12 @@ fn show_statusline() -> bool {
 
 /// Strip a float of everything that decorates a normal window.
 pub(crate) fn win_set_minimal_style(win: Win) {
-    win.set_wo_nu(0);
-    win.set_wo_rnu(0);
-    win.set_wo_cul(0);
-    win.set_wo_cuc(0);
-    win.set_wo_spell(0);
-    win.set_wo_list(0);
+    win.set_wo_nu(false);
+    win.set_wo_rnu(false);
+    win.set_wo_cul(false);
+    win.set_wo_cuc(false);
+    win.set_wo_spell(false);
+    win.set_wo_list(false);
 
     // Hide EOB region: use " " fillchar and cleared highlighting
     if win.fcs_eob() != ScreenChar::ascii(b' ') {
@@ -581,7 +581,7 @@ pub(crate) fn win_float_remove(bang: bool, mut count: c_int) {
     // size (a merge sort), so floats of equal z-index keep the list's order.
     // A hidden or pinned float is passed by.
     let mut floats: Vec<Win> = floats()
-        .filter(|wp| !wp.config_hide() && wp.wo_wp() == 0)
+        .filter(|wp| !wp.config_hide() && !wp.wo_wp())
         .collect();
     floats.sort_by_key(|win| core::cmp::Reverse(win.config_zindex()));
     // Identities, held across the closes: `win_close` may free a later one.
@@ -748,21 +748,21 @@ pub(crate) fn win_float_special(enter: bool, new_buf: bool, kind: WinKind) -> Re
         let Some(buf) = buf else {
             return handle_error_and_cleanup(Some(win), None);
         };
-        buf.edit().b_p_bl = 0; // unlist
+        buf.edit().b_p_bl = false; // unlist
         set_bufhidden_wipe(buf);
         if let Err(e) = win_set_buf(win, buf) {
             return handle_error_and_cleanup(Some(win), Some(e));
         }
     }
     unblock_autocmds();
-    win.set_wo_diff(0);
-    win.set_wo_wrap(1); // 'wrap' is default on
+    win.set_wo_diff(false);
+    win.set_wo_wrap(true); // 'wrap' is default on
     win.set_wo_so(0 as OptInt); // 'scrolloff' zero
     if preview {
-        win.set_wo_pvw(1);
+        win.set_wo_pvw(true);
         // Don't take over 'scrollbind' and 'cursorbind'.
-        win.set_wo_scb(0);
-        win.set_wo_crb(0);
+        win.set_wo_scb(false);
+        win.set_wo_crb(false);
         win_float_anchor_preview(win);
     }
     win.set_w_kind(kind);

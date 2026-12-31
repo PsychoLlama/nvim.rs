@@ -507,7 +507,7 @@ pub fn ml_setflags(buffer: Buf) {
         return;
     };
 
-    let changed = buffer.b_changed() != 0;
+    let changed = buffer.b_changed();
     // 'fileformat' + 1: zero to three.
     let fileformat = get_fileformat(buffer) + 1;
     let fenc = buffer.read().b_p_fenc.bytes().to_vec();

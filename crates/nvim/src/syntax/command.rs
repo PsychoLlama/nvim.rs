@@ -344,7 +344,7 @@ pub(crate) fn ex_ownsyntax(excmd: &mut ExArg) {
             &mut **window.edit().w_own_syntax.insert(Box::new(SynBlock::new()));
         window.set_w_s(block);
         // TODO(vim): Keep the spell checking as it was.
-        Win::current().set_wo_spell(0); // No spell checking
+        Win::current().set_wo_spell(false); // No spell checking
         // Upstream replaces the block's five NULL option values with the
         // shared empty string here; a fresh block's are already `None`,
         // which *is* that value.

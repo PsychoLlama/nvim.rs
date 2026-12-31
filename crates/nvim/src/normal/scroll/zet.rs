@@ -183,7 +183,7 @@ pub(crate) fn nv_zg_zw(cmd_arg: &mut CmdArg, mut nchar: Key) -> Result<(), Faile
 /// Scroll sideways by `count1` columns, which 'wrap' makes meaningless.
 fn scroll_sideways(cmd_arg: &mut CmdArg, right: bool) {
     let win = Win::current();
-    if win.wo_wrap() != 0 {
+    if win.wo_wrap() {
         return;
     }
     let target = if right {
@@ -198,7 +198,7 @@ fn scroll_sideways(cmd_arg: &mut CmdArg, right: bool) {
 /// edge, keeping 'sidescrolloff' columns of context.
 fn scroll_cursor_to_edge(to_left: bool) {
     let win = Win::current();
-    if win.wo_wrap() != 0 {
+    if win.wo_wrap() {
         return;
     }
     let siso = get_sidescrolloff_value(win);
@@ -291,7 +291,7 @@ fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, change: &mut FoldChange) -> boo
         // `zn`/`zN`/`zi`: 'foldenable' off, on, toggled.
         Some(b'n') => change.foldenable = Some(false),
         Some(b'N') => change.foldenable = Some(true),
-        Some(b'i') => change.foldenable = Some(win.wo_fen() == 0),
+        Some(b'i') => change.foldenable = Some(!win.wo_fen()),
         // `za`/`zA`: toggle this fold, recursively for `zA`.
         Some(b'a') => {
             if in_fold() {
@@ -558,7 +558,7 @@ pub(crate) fn nv_zet(cmd_arg: &mut CmdArg) {
     // window or buffer, where a pending fold must not be finished.
     let buf = Buf::current();
     if let Some(enable) = change.foldenable
-        && enable != (win.wo_fen() != 0)
+        && enable != (win.wo_fen())
     {
         let _ = set_option_value(
             OPT_FOLDENABLE,

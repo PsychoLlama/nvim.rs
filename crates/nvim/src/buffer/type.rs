@@ -200,13 +200,13 @@ pub fn buf_spname(buffer: &Buf) -> Option<Cow<'static, CStr>> {
 
 /// Set `'buflisted'` for the current buffer, firing `BufAdd`/`BufDelete` if
 /// it changed.
-pub fn set_buflisted(on: c_int) {
+pub fn set_buflisted(on: bool) {
     let buf = Buf::current();
     if on == buf.b_p_bl() {
         return;
     }
     buf.set_b_p_bl(on);
-    let event = if on != 0 {
+    let event = if on {
         AutoEvent::BufAdd
     } else {
         AutoEvent::BufDelete

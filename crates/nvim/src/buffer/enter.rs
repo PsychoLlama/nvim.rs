@@ -259,7 +259,7 @@ pub(crate) fn enter_buffer(buffer: Buf) {
     }
     fold_update_all(win); // update folds (later).
 
-    if win.wo_diff() != 0 {
+    if win.wo_diff() {
         diff_buf_add(Buf::current());
     }
 
@@ -324,7 +324,7 @@ pub(crate) fn enter_buffer(buffer: Buf) {
     // May need to set the spell language.  Can only do this after the buffer
     // has been properly setup.
     let (buf, win) = (Buf::current(), Win::current());
-    if !buf.b_help() && win.wo_spell() != 0 && has_spelllang(win) {
+    if !buf.b_help() && win.wo_spell() && has_spelllang(win) {
         set_spelllang(win);
     }
     Buf::current().set_b_last_used(os_time_raw());

@@ -162,7 +162,7 @@ pub(crate) fn fex_format(lnum: LineNr, count: c_long, c: c_int) -> c_int {
 fn paragraph_indent(first_line: LineNr) -> c_int {
     if Win::current().cursor().lnum() == first_line {
         get_indent()
-    } else if Buf::current().b_p_lisp() != 0 {
+    } else if Buf::current().b_p_lisp() {
         get_lisp_indent()
     } else if cindent_on() {
         if Buf::current().read().b_p_inde.is_set() {

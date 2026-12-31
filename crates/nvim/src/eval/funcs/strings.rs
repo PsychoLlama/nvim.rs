@@ -249,9 +249,9 @@ pub fn f_soundfold(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 fn with_spell(body: impl FnOnce()) {
     let win = Win::current();
     let saved = win.wo_spell();
-    if win.wo_spell() == 0 {
+    if !win.wo_spell() {
         let _ = parse_spelllang(win);
-        win.set_wo_spell(1);
+        win.set_wo_spell(true);
     }
     if win.syntax().read().spell.b_p_spl.first_byte() == 0 {
         emsg(gettext(E_NO_SPELL));

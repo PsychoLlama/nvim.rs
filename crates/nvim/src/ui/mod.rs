@@ -763,7 +763,7 @@ fn ui_cursor_is_behind_floatwin() -> bool {
     }
     let win = Win::current();
     let crow = win.w_winrow() + win.w_winrow_off() + win.w_wrow();
-    let wcol = if win.wo_rl() != 0 {
+    let wcol = if win.wo_rl() {
         win.w_view_width() - win.w_wcol() - 1
     } else {
         win.w_wcol()

@@ -194,14 +194,12 @@ pub(crate) fn win_update(window: Win) {
     }
 
     let nrwidth_before = win.w_nrwidth();
-    let nrwidth_new = if win.wo_nu() != 0
-        || win.wo_rnu() != 0
-        || win.read().w_onebuf_opt.wo_stc.first_byte() != 0
-    {
-        number_width(window)
-    } else {
-        0
-    };
+    let nrwidth_new =
+        if win.wo_nu() || win.wo_rnu() || win.read().w_onebuf_opt.wo_stc.first_byte() != 0 {
+            number_width(window)
+        } else {
+            0
+        };
     if win.w_nrwidth() != nrwidth_new {
         // Every line's columns shift; nothing can be reused.
         rg.redr_type = UPD_NOT_VALID;

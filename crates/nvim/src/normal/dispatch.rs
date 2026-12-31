@@ -508,11 +508,11 @@ pub(crate) fn normal_finish_command(ns: &mut NormalState, frame: CmdFrameToken) 
     checkpcmark();
     Win::current().snap_cursor_to_char();
 
-    if Win::current().wo_scb() != 0 && ns.toplevel {
+    if Win::current().wo_scb() && ns.toplevel {
         Win::current().validate_cursor();
         do_check_scrollbind(true);
     }
-    if Win::current().wo_crb() != 0 && ns.toplevel {
+    if Win::current().wo_crb() && ns.toplevel {
         Win::current().validate_cursor();
         do_check_cursorbind();
     }
@@ -638,7 +638,7 @@ pub(crate) fn normal_execute(ns: &mut NormalState, key: Key) -> Step {
     {
         ns.command_finished = true;
     } else {
-        if Win::current().wo_rl() != 0
+        if Win::current().wo_rl()
             && KEY_TYPED.get()
             && !KEY_STUFFED.get()
             && ns.row().cmd_flags.has(NvFlags::RL)

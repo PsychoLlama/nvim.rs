@@ -536,7 +536,7 @@ fn enter_editor(use_remote_ui: bool) {
 
     set_reg_var(get_default_register_name().byte());
 
-    if Win::current().wo_diff() != 0 && Win::current().wo_scb() != 0 {
+    if Win::current().wo_diff() && Win::current().wo_scb() {
         Win::current().update_topline();
         check_scrollbind(0, 0);
         time_msg_at(c"diff scrollbinding");

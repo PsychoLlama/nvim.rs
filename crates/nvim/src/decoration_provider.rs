@@ -220,7 +220,7 @@ pub(crate) fn decor_providers_invoke_conceal(window: Win, row: c_int, lines: boo
         && (row < 0
             || window.wo_cole() < 1
             || window.buffer().read().b_conceal_providers == 0
-            || (window.wo_wrap() == 0 && !decor_row_has_conceal(window, row)))
+            || (!window.wo_wrap() && !decor_row_has_conceal(window, row)))
     {
         return;
     }

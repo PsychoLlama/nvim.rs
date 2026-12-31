@@ -403,7 +403,7 @@ fn shift_block_right(bd: &mut BlockDef, old: &[u8], mut total: c_int) -> Shifted
     let rest = text_at + at;
     bd.start_vcol = ColNr::new(vcol);
 
-    let (tabs, spaces) = if Buf::current().b_p_et() == 0 {
+    let (tabs, spaces) = if !Buf::current().b_p_et() {
         Buf::current().tab_fill(ws_vcol, ws_vcol + total)
     } else {
         (0, total)

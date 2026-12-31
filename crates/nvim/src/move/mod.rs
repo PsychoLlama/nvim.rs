@@ -161,7 +161,7 @@ impl Win {
     /// asking it where upstream would not both costs and writes.
     fn number_col(self) -> c_int {
         let stc_empty = self.read().w_onebuf_opt.wo_stc.first_byte() == 0;
-        if self.wo_nu() == 0 && self.wo_rnu() == 0 && stc_empty {
+        if !self.wo_nu() && !self.wo_rnu() && stc_empty {
             return 0;
         }
         number_width(self) + c_int::from(stc_empty)
@@ -414,7 +414,7 @@ fn redraw_for_cursorline(win: Win) {
     if win.w_valid().has(WinValid::CROW) {
         return;
     }
-    if win.wo_rnu() != 0 || win.cursorline_standout() {
+    if win.wo_rnu() || win.cursorline_standout() {
         // `win_line()` will redraw the number column and cursorline only.
         win.redraw_later(UPD_VALID);
     }
@@ -432,9 +432,9 @@ fn redraw_for_cursorcolumn(win: Win) {
     if win.w_valid().has(WinValid::VIRTCOL) {
         return;
     }
-    if win.wo_cuc() != 0 {
+    if win.wo_cuc() {
         win.redraw_later(UPD_SOME_VALID);
-    } else if win.wo_cul() != 0
+    } else if win.wo_cul()
         && OptCuloptFlags::from(win.w_p_culopt_flags()) & OPT_CULOPT_FLAG_SCREENLINE != 0
     {
         win.redraw_later(UPD_VALID);
@@ -466,7 +466,7 @@ impl Win {
         arith::marker_overlap(
             extra2,
             self.has_showbreak(),
-            self.wo_list() != 0 && self.read().w_p_lcs_chars.prec != ScreenChar::EMPTY,
+            self.wo_list() && self.read().w_p_lcs_chars.prec != ScreenChar::EMPTY,
         )
     }
 
@@ -676,7 +676,7 @@ pub fn validate_cursor_col(win: Win) {
         off,
         win.w_view_width(),
         win.w_view_width() - off + win.col_off2(),
-        win.wo_wrap() != 0,
+        win.wo_wrap(),
         win.w_leftcol(),
     ));
     win.set_w_valid(win.w_valid() | WinValid::WCOL);

@@ -343,15 +343,18 @@ impl CbVar {
 
 /// A boolean option's variable.
 ///
-/// The two halves disagree about the type: the global value is a `bool`,
-/// and a local copy is the tri-state word upstream gave every boolean — 0
-/// false, 1 true, **-1 not set in this scope**.
+/// Read and written as the tri-state word upstream gave every boolean — 0
+/// false, 1 true, **-1 not set in this scope** — though only a global-local
+/// option's own copy can hold the third.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub(crate) enum BoolVar {
     /// The global value: a field of the option record.
     Global(BoolOpt),
-    /// A window's or buffer's own tri-state copy.
-    Local(Local<c_int>),
+    /// A window's or buffer's own copy.
+    Local(Local<bool>),
+    /// A buffer's own copy of a global-local option: `None` when the option
+    /// is not set in this scope.
+    LocalOrUnset(Local<Option<bool>>),
     /// An immutable option has nowhere to keep a value, so it reads its own
     /// current default in place — the `def_val` of its own row, as
     /// `crate::option::state` currently holds it. Upstream reached the same
@@ -367,21 +370,21 @@ impl BoolVar {
             BoolVar::OwnDefault(idx) => option_default(idx)
                 .tristate()
                 .expect("an immutable boolean option's default is a boolean"),
-            BoolVar::Local(local) => local.get(),
+            BoolVar::Local(local) => c_int::from(local.get()),
+            BoolVar::LocalOrUnset(local) => local.get().map_or(-1, c_int::from),
         }
     }
 
     /// Overwrite the variable with a tri-state word.
     ///
-    /// A global value has no third state, and **-1 reaches here**: upstream's
+    /// Most variables have no third state, and **-1 reaches here**: upstream's
     /// `TRISTATE_FROM_INT` turns any negative number into `kNone`, so
     /// `:let &ignorecase = -3` arrives as -1 even though 'ignorecase' has no
     /// scope to be unset in. Upstream stores that -1 in the option's `int`
     /// and every test of the option then reads it as true; a `bool` cannot
     /// hold it, so the word is coerced the same way round. The one
     /// observable difference is the number `:echo &ignorecase` prints back:
-    /// 1 where upstream prints -1. Restoring the exact word means a
-    /// tri-state global boolean, which is a change to what apigen emits.
+    /// 1 where upstream prints -1.
     ///
     /// This used to be a `debug_assert!` that the word was 0 or 1. It was
     /// wrong, and only a debug build could see it: `:let &ignorecase = -3`
@@ -392,7 +395,8 @@ impl BoolVar {
             BoolVar::OwnDefault(idx) => {
                 drop(replace_option_default(idx, OptVal::Boolean(tristate(word))));
             }
-            BoolVar::Local(local) => local.set(word),
+            BoolVar::Local(local) => local.set(word != 0),
+            BoolVar::LocalOrUnset(local) => local.set((word >= 0).then_some(word != 0)),
         }
     }
 }
@@ -423,9 +427,15 @@ impl From<Local<Callback>> for OptSlot {
     }
 }
 
-impl From<Local<c_int>> for OptSlot {
-    fn from(local: Local<c_int>) -> Self {
+impl From<Local<bool>> for OptSlot {
+    fn from(local: Local<bool>) -> Self {
         OptSlot::Boolean(BoolVar::Local(local))
+    }
+}
+
+impl From<Local<Option<bool>>> for OptSlot {
+    fn from(local: Local<Option<bool>>) -> Self {
+        OptSlot::Boolean(BoolVar::LocalOrUnset(local))
     }
 }
 

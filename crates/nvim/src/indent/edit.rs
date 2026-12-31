@@ -81,7 +81,7 @@ pub fn op_reindent(op: &OpArg, how: Indenter) {
     let buf = Buf::current();
     let start_lnum = win.cursor().lnum();
     let line_count = op.line_count;
-    if buf.b_p_ma() == 0 {
+    if !buf.b_p_ma() {
         emsg(gettext(E_MODIFIABLE));
         return;
     }
@@ -175,8 +175,8 @@ pub fn op_reindent(op: &OpArg, how: Indenter) {
 /// Whether lines starting with `#` should be left aligned.
 pub fn preprocs_left() -> bool {
     let buf = Buf::current();
-    buf.b_p_si() != 0 && buf.b_p_cin() == 0
-        || buf.b_p_cin() != 0
+    buf.b_p_si() && !buf.b_p_cin()
+        || buf.b_p_cin()
             && in_cinkeys(Key::ascii(b'#'), When::After, true)
             && buf.read().b_cinoptions.hash_comment == 0
 }
@@ -184,7 +184,7 @@ pub fn preprocs_left() -> bool {
 /// Whether the conditions are right for smart indenting.
 pub fn may_do_si() -> bool {
     let buf = Buf::current();
-    buf.b_p_si() != 0 && buf.b_p_cin() == 0 && !buf.read().b_p_inde.is_set() && !p_paste()
+    buf.b_p_si() && !buf.b_p_cin() && !buf.read().b_p_inde.is_set() && !p_paste()
 }
 
 /// Sets the cursor line's indent to that of the line holding the `{` that
@@ -440,7 +440,7 @@ pub fn change_indent(type_0: c_int, amount: c_int, round: c_int, call_changed_by
     });
     // The tricks below do not want 'list' mode.
     let save_p_list = win.wo_list();
-    win.set_wo_list(0);
+    win.set_wo_list(false);
     // A copy of the cursor, written back: the walk reads the window.
     let mut cursor = win.w_cursor();
     let mut vcol = getvcol_nolist(&mut cursor).get();
@@ -508,7 +508,7 @@ pub fn change_indent(type_0: c_int, amount: c_int, round: c_int, call_changed_by
 pub fn copy_indent(size: c_int, src: &[u8]) -> bool {
     let buf = Buf::current();
     let pad = |col: c_int| buf.tab_padding(ColNr::new(col));
-    let expandtab = buf.b_p_et() != 0;
+    let expandtab = buf.b_p_et();
     let src_indent = src;
 
     let mut indent: Vec<u8> = Vec::new();
@@ -670,7 +670,7 @@ impl Retab {
         let width = number_as_int(scan.vcol - self.start_vcol);
         self.num_spaces = width;
         let mut num_tabs = 0;
-        if buf.b_p_et() == 0 {
+        if !buf.b_p_et() {
             let (start, end) = (number_as_col(self.start_vcol), number_as_col(scan.vcol));
             (num_tabs, self.num_spaces) = match tabstops(tabs.vts.as_deref()) {
                 Some(stops) => stops.from_to(start, end),
@@ -681,7 +681,7 @@ impl Retab {
                 }
             };
         }
-        if !(buf.b_p_et() != 0 || self.got_tab || self.num_spaces + num_tabs < width) {
+        if !(buf.b_p_et() || self.got_tab || self.num_spaces + num_tabs < width) {
             return Retabulated::Done;
         }
         if !scan.did_undo {
@@ -802,7 +802,7 @@ pub fn ex_retab(excmd: &mut ExArg) {
         return;
     };
     let save_list = win.wo_list();
-    win.set_wo_list(0); // 'list' mode is not wanted here
+    win.set_wo_list(false); // 'list' mode is not wanted here
     let mut retab = Retab::default();
     let mut lnum = excmd.line1;
     while !GOT_INT.get() && lnum <= excmd.line2 {

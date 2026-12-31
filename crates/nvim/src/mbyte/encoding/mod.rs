@@ -100,7 +100,7 @@ pub fn canon_props(name: &[u8]) -> EncProps {
 /// is not writing one.
 pub fn bomb_size() -> c_int {
     let buf = Buf::current();
-    if buf.b_p_bomb() == 0 || buf.b_p_bin() != 0 {
+    if !buf.b_p_bomb() || buf.b_p_bin() {
         return 0;
     }
     let held = buf.read();

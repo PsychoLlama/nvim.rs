@@ -229,8 +229,8 @@ impl<'a> Reader<'a> {
         }
         self.file_rewind = false;
         if self.how.set_options {
-            Buf::current().set_b_p_bomb(c_int::from(false));
-            Buf::current().set_b_start_bomb(c_int::from(false));
+            Buf::current().set_b_p_bomb(false);
+            Buf::current().set_b_start_bomb(false);
         }
         self.conv.conv_error = LineNr::ZERO;
         true
@@ -247,7 +247,7 @@ impl<'a> Reader<'a> {
             self.guess.try_dos = false;
             self.guess.try_mac = 0;
             Buf::current().fileformat_forced(Some(command))
-        } else if Buf::current().b_p_bin() != 0 {
+        } else if Buf::current().b_p_bin() {
             EOL_UNIX // binary: use Unix format
         } else if p_ffs(CStr::is_empty) {
             get_fileformat(Buf::current()) // from the buffer
@@ -348,7 +348,7 @@ impl<'a> Reader<'a> {
         self.read_undo_file = how.newfile
             && !how.keep_undo
             && !Buf::current().read().name.full().is_none()
-            && Buf::current().b_p_udf() != 0
+            && Buf::current().b_p_udf()
             && !how.filtering
             && !how.fifo
             && !how.stdin
@@ -557,14 +557,14 @@ impl<'a> Reader<'a> {
         let conv = &self.conv;
         if self.filesize != 0
             || !(conv.flags == FioFlags::UCSBOM
-                || (Buf::current().b_p_bomb() == 0
+                || (!Buf::current().b_p_bomb()
                     && self.tmpname.is_none()
                     && matches!(self.fenc.first(), Some(b'u') | None)))
         {
             return Next::Go;
         }
         // No BOM detection in a short file or in binary mode.
-        let found = if w.size < 2 || Buf::current().b_p_bin() != 0 {
+        let found = if w.size < 2 || Buf::current().b_p_bin() {
             None
         } else {
             let allowed = if conv.flags == FioFlags::UCSBOM {
@@ -581,8 +581,8 @@ impl<'a> Reader<'a> {
             let rest = w.ptr + blen..w.ptr + blen + w.len();
             w.bytes.copy_within(rest, w.ptr);
             if self.how.set_options {
-                Buf::current().set_b_p_bomb(c_int::from(true));
-                Buf::current().set_b_start_bomb(c_int::from(true));
+                Buf::current().set_b_p_bomb(true);
+                Buf::current().set_b_start_bomb(true);
             }
         }
 
@@ -612,7 +612,7 @@ impl<'a> Reader<'a> {
         let failed = if converts {
             !conv.units_to_utf8(&mut self.w)
         } else {
-            Buf::current().b_p_bin() == 0
+            !Buf::current().b_p_bin()
                 && !conv.check_utf8(&mut self.w, self.filesize, &mut self.illegal_byte)
         };
         if failed {
@@ -679,14 +679,14 @@ impl<'a> Reader<'a> {
         // should be dropped; 'endoffile' lets the user decide what to write
         // later. In Unix format the CTRL-Z is just a character.
         if w.linerest != 0
-            && Buf::current().b_p_bin() == 0
+            && !Buf::current().b_p_bin()
             && self.fileformat == EOL_DOS
             && w.bytes[w.ptr - 1] == 0x1a
         {
             w.ptr -= 1;
             w.linerest -= 1;
             if set_options {
-                Buf::current().set_b_p_eof(c_int::from(true));
+                Buf::current().set_b_p_eof(true);
             }
         }
 
@@ -697,7 +697,7 @@ impl<'a> Reader<'a> {
         }
         // Remember it for when writing.
         if set_options {
-            Buf::current().set_b_p_eol(c_int::from(false));
+            Buf::current().set_b_p_eol(false);
         }
         w.bytes[w.ptr] = 0;
         let line = &w.bytes[w.line_start..=w.ptr];
@@ -722,7 +722,7 @@ fn first_encoding(excmd: Option<&ExArg>) -> (XString, FencList, bool) {
         // `force_enc` is an offset into the command's own line.
         let name = command.line.rest_of(command.line.cmd + force_enc);
         (canonize(name), FencList::none(), true)
-    } else if Buf::current().b_p_bin() != 0 {
+    } else if Buf::current().b_p_bin() {
         (XString::new(), FencList::none(), false) // binary: don't convert
     } else if Buf::current().b_help() {
         // Help files are either utf-8 or latin1. Try utf-8 first; if that
@@ -800,7 +800,7 @@ fn read_from_buffer(w: &mut ReadBuf, last: LineNr, lnum: &mut LineNr, col: &mut 
         *lnum += 1;
         if *lnum > last {
             // When the last line had no end-of-line, don't add one now.
-            if Buf::current().b_p_eol() == 0 {
+            if !Buf::current().b_p_eol() {
                 tlen -= 1;
             }
             return tlen.cast_signed();

@@ -70,8 +70,8 @@ fn read_buffer(handle: i32, row: u32, column: u32, chunk: &mut [u8; CHUNK_SIZE])
     let mut read = count;
     if count < CHUNK_SIZE
         && (lnum != line_count
-            || buffer.b_p_bin() == 0 && buffer.b_p_fixeol() != 0
-            || lnum != buffer.b_no_eol_lnum() && buffer.b_p_eol() != 0)
+            || !buffer.b_p_bin() && buffer.b_p_fixeol()
+            || lnum != buffer.b_no_eol_lnum() && buffer.b_p_eol())
     {
         chunk[count] = b'\n';
         read += 1;

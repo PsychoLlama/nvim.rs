@@ -163,11 +163,11 @@ fn apply_new_indent(
         newindent += sw;
     }
 
-    if Buf::current().b_p_ci() != 0 {
+    if Buf::current().b_p_ci() {
         copy_indent(newindent, saved_line);
         // Keep 'preserveindent' on so that later fiddling with the line
         // does not undo the copy; restored at the end of `open_line`.
-        Buf::current().set_b_p_pi(c_int::from(true));
+        Buf::current().set_b_p_pi(true);
     } else {
         set_indent(newindent, SIN_INSERT | SIN_NOMARK);
     }
@@ -308,12 +308,12 @@ fn reindent_new_line(has_leader: bool, do_cindent: bool) {
     if !p_paste() {
         if !has_leader
             && !use_indentexpr_for_lisp()
-            && Buf::current().b_p_lisp() != 0
-            && Buf::current().b_p_ai() != 0
+            && Buf::current().b_p_lisp()
+            && Buf::current().b_p_ai()
         {
             fixthisline(Indenter::Lisp);
             AI_COL.set(getwhitecols_curline());
-        } else if do_cindent || (Buf::current().b_p_ai() != 0 && use_indentexpr_for_lisp()) {
+        } else if do_cindent || (Buf::current().b_p_ai() && use_indentexpr_for_lisp()) {
             do_c_expr_indent();
             AI_COL.set(getwhitecols_curline());
         }
@@ -424,7 +424,7 @@ fn wants_cindent(dir: c_int, flags: c_int) -> bool {
     // The short circuits are upstream's: `in_cinkeys` reads 'cinkeys' and
     // the cursor line.
     !p_paste()
-        && (Buf::current().b_p_cin() != 0 || Buf::current().read().b_p_inde.is_set())
+        && (Buf::current().b_p_cin() || Buf::current().read().b_p_inde.is_set())
         && in_cinkeys(key, When::After, linewhite(Win::current().cursor().lnum()))
         && flags & OPENLINE_FORCE_INDENT == 0
 }
@@ -513,7 +513,7 @@ impl Opening {
         if self.flags & OPENLINE_FORCE_INDENT != 0 {
             return (self.second_line_indent, false);
         }
-        if Buf::current().b_p_ai() == 0 && !self.do_si {
+        if !Buf::current().b_p_ai() && !self.do_si {
             return (0, false);
         }
         let head = self.head();
@@ -553,7 +553,7 @@ impl Opening {
         let head = self.head();
         (lead.len, lead.flags) = get_leader_len(head, self.dir == BACKWARD, true);
         if lead.len == 0
-            && Buf::current().b_p_cin() != 0
+            && Buf::current().b_p_cin()
             && do_cindent
             && self.dir == FORWARD
             && (!has_format_option(FoFlag::NO_OPEN_COMS) || self.flags & OPENLINE_FORMAT != 0)
@@ -625,7 +625,7 @@ impl Opening {
         if replace_normal(STATE.get()) {
             replace_push_nul(); // end of the extra blanks
         }
-        if Buf::current().b_p_ai() != 0 || self.flags & OPENLINE_DELSPACES != 0 {
+        if Buf::current().b_p_ai() || self.flags & OPENLINE_DELSPACES != 0 {
             while matches!(byte_at(saved_line, from), b' ' | b'\t')
                 && !utf_iscomposing_first(char_at(&saved_line[from + 1..]))
             {

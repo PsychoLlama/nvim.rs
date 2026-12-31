@@ -158,7 +158,7 @@ pub fn nvim_buf_set_lines(
         .collect();
     // What the bracket caught outranks the body's own refusal.
     api_try(|| -> Result<(), Error> {
-        if buffer.b_p_ma() == 0 {
+        if !buffer.b_p_ma() {
             return Err(Error::exception(c"Buffer is not 'modifiable'"));
         }
         check_line_room(start, new_len)?;

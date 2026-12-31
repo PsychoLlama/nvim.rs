@@ -109,7 +109,7 @@ pub(crate) fn unprintable_width() -> uint8_t {
 /// adds `-`). A value that does not parse leaves the set as it was.
 pub(crate) fn buf_init_isk_chartab(buffer: Buf) -> Result<(), Failed> {
     let mut chartab: Chartab = [0; 4];
-    if buffer.b_p_lisp() != 0 {
+    if buffer.b_p_lisp() {
         // In Lisp, `-` belongs to a word even when 'iskeyword' omits it.
         chartab_set(&mut chartab, b'-', true);
     }

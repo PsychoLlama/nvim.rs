@@ -357,7 +357,7 @@ pub fn fixthisline(get_the_indent: Indenter) {
 /// want to check 'autoindent' as well.
 pub fn use_indentexpr_for_lisp() -> bool {
     let buf = Buf::current();
-    buf.b_p_lisp() != 0 && buf.read().b_p_inde.is_set() && buf.read().b_p_lop.bytes() == b"expr:1"
+    buf.b_p_lisp() && buf.read().b_p_inde.is_set() && buf.read().b_p_lop.bytes() == b"expr:1"
 }
 
 /// Fixes the cursor line's indent for 'lisp' and 'cindent'.
@@ -366,7 +366,7 @@ pub fn fix_indent() {
         return; // no auto-indenting when 'paste' is set
     }
     let buf = Buf::current();
-    if buf.b_p_lisp() != 0 && buf.b_p_ai() != 0 {
+    if buf.b_p_lisp() && buf.b_p_ai() {
         if use_indentexpr_for_lisp() {
             do_c_expr_indent();
         } else {

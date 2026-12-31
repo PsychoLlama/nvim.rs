@@ -210,7 +210,7 @@ pub fn buflist_new(
     clrallmarks(buf, 0 as Timestamp);
     fmarks_check_names(buf);
     // Init 'buflisted'.
-    buf.set_b_p_bl(if flags & BLN_LISTED != 0 { 1 } else { 0 });
+    buf.set_b_p_bl(flags & BLN_LISTED != 0);
     reset_subscribers(buf);
 
     if flags & BLN_DUMMY == 0 && !announce_new_buffer(buf, flags) {
@@ -239,8 +239,8 @@ fn reuse_entry(buffer: Buf, lnum: LineNr, flags: c_int) -> Option<Buf> {
         // already.
         buf_copy_options(buffer, 0);
     }
-    if flags & BLN_LISTED != 0 && buffer.b_p_bl() == 0 {
-        buffer.set_b_p_bl(1);
+    if flags & BLN_LISTED != 0 && !buffer.b_p_bl() {
+        buffer.set_b_p_bl(true);
         let bufref = BufRef::of(buffer);
         if flags & BLN_DUMMY == 0 && fire_buf_event(AutoEvent::BufAdd, buffer) && !bufref.valid() {
             return None;
@@ -455,9 +455,9 @@ pub fn free_buf_options(buffer: Buf, free_p_ff: bool) {
     buffer.edit().b_p_dia = None;
     buffer.edit().b_p_tsr = None;
     buffer.edit().b_p_qe = None;
-    buffer.set_b_p_ac(-1);
-    buffer.set_b_p_ar(-1);
-    buffer.set_b_p_fs(-1);
+    buffer.set_b_p_ac(None);
+    buffer.set_b_p_ar(None);
+    buffer.set_b_p_fs(None);
     buffer.set_b_p_ul(OptInt::from(NO_LOCAL_UNDOLEVEL));
     buffer.edit().b_p_lw = None;
     buffer.edit().b_p_bkc = None;
@@ -544,8 +544,8 @@ fn goto_existing_window(buffer: Buf) -> bool {
         }
     }
     let win = Win::current();
-    win.set_wo_scb(0);
-    win.set_wo_crb(0);
+    win.set_wo_scb(false);
+    win.set_wo_crb(false);
     true
 }
 
@@ -716,7 +716,7 @@ fn match_pattern(
             for b in buffers_back() {
                 // An invalid pattern.
                 regmatch.regprog.as_ref()?;
-                if (b.b_p_bl() != 0) != find_listed
+                if (b.b_p_bl()) != find_listed
                     || diffmode && !diff_mode_buf(b)
                     || buflist_match(&mut regmatch, b, false).is_none()
                 {

@@ -67,8 +67,8 @@ fn vreplace_extent(new: &[u8], col: usize) -> (usize, usize) {
     // Disable 'list' while measuring, unless 'cpo' has the `L` flag: it
     // changes how wide a TAB looks.
     let old_list = Win::current().wo_list();
-    if old_list != 0 && !cpo_has(CpoFlag::LISTWM) {
-        Win::current().set_wo_list(c_int::from(false));
+    if old_list && !cpo_has(CpoFlag::LISTWM) {
+        Win::current().set_wo_list(false);
     }
 
     let mut oldlen = 0;

@@ -223,7 +223,7 @@ pub(crate) fn autowrite(buffer: Buf, forceit: bool) -> Result<(), Failed> {
         || !p_write()
         // never autowrite a "nofile" or "nowrite" buffer
         || buf_is_dontwrite(Some(buffer))
-        || (!forceit && buffer.b_p_ro() != 0)
+        || (!forceit && buffer.b_p_ro())
         || buffer.read().name.full().is_none()
     {
         return Err(Failed);
@@ -246,7 +246,7 @@ pub(crate) fn autowrite_all() {
     }
     let mut cur = first_buffer();
     while let Some(b) = cur {
-        if buf_is_changed(b) && b.b_p_ro() == 0 && !buf_is_dontwrite(Some(b)) {
+        if buf_is_changed(b) && !b.b_p_ro() && !buf_is_dontwrite(Some(b)) {
             let bufref = BufRef::of(b);
             let _ = buf_write_all(b, false);
             if !bufref.valid() {
@@ -353,7 +353,7 @@ fn write_all_writable() {
     let mut ea = ExArg::default();
     let mut cur = first_buffer();
     while let Some(target) = cur {
-        if buf_is_changed(target) && !target.read().name.full().is_none() && target.b_p_ro() == 0 {
+        if buf_is_changed(target) && !target.read().name.full().is_none() && !target.b_p_ro() {
             let bufref = BufRef::of(target);
             if !target.read().name.is_unnamed() && check_overwrite_own(&mut ea, target).is_ok() {
                 // didn't hit Cancel
@@ -675,7 +675,7 @@ pub(crate) fn ex_drop(excmd: &mut ExArg) {
         if !buf_is_changed(Buf::current()) {
             // Reload the file if it is newer.
             let save_ar = Buf::current().b_p_ar();
-            Buf::current().set_b_p_ar(1);
+            Buf::current().set_b_p_ar(Some(true));
             buf_check_timestamp(Buf::current());
             Buf::current().set_b_p_ar(save_ar);
         }

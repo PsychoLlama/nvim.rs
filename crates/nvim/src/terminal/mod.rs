@@ -295,8 +295,8 @@ pub(crate) fn terminal_open(term: Term, buffer: Buf, attached: &dyn Fn() -> bool
     // Both would tie the terminal window's scroll position to another
     // window's, which fights the emulator for the topline.
     let win = Win::current();
-    win.set_wo_scb(0);
-    win.set_wo_crb(0);
+    win.set_wo_scb(false);
+    win.set_wo_crb(false);
     win.set_w_cursor(Pos {
         lnum: LineNr::ONE,
         col: ColNr::ZERO,

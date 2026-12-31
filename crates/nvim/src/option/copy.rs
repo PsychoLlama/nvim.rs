@@ -127,7 +127,7 @@ pub(crate) fn copy_winopt(f: &WinOpt, t: &mut WinOpt) {
     // The four `_save` copies only hold anything while `:diffthis` is
     // in effect; otherwise they are the unset string, not a value to
     // duplicate.
-    t.wo_fdc_save = if f.wo_diff_saved != 0 {
+    t.wo_fdc_save = if f.wo_diff_saved {
         f.wo_fdc_save.clone()
     } else {
         None
@@ -139,7 +139,7 @@ pub(crate) fn copy_winopt(f: &WinOpt, t: &mut WinOpt) {
     t.wo_fdl = f.wo_fdl;
     t.wo_fdl_save = f.wo_fdl_save;
     t.wo_fdm = f.wo_fdm.clone();
-    t.wo_fdm_save = if f.wo_diff_saved != 0 {
+    t.wo_fdm_save = if f.wo_diff_saved {
         f.wo_fdm_save.clone()
     } else {
         None
@@ -233,7 +233,7 @@ pub(crate) fn didset_window_options(window: Win, valid_cursor: bool) {
     let w = window;
     // 'wrap' and 'smoothscroll' scroll in different directions, and only
     // one of the two offsets can be non-zero.
-    if w.wo_wrap() != 0 {
+    if w.wo_wrap() {
         w.set_w_leftcol(ColNr::ZERO);
     } else {
         w.set_w_skipcol(ColNr::ZERO);
@@ -351,7 +351,7 @@ fn reset_buffer_options(b: Buf) {
         free_buf_options(b, false);
     } else {
         free_buf_options(b, true);
-        b.set_b_p_ro(0);
+        b.set_b_p_ro(false);
         b.edit().b_p_fenc = p_fenc(dup);
         // A new buffer takes the *first* of 'fileformats' rather
         // than 'fileformat', since nothing has been read yet.
@@ -369,9 +369,9 @@ fn reset_buffer_options(b: Buf) {
 
 /// Indenting, text width, binary, end-of-line, modeline and swap file.
 fn copy_editing_options(b: Buf) {
-    b.set_b_p_ai(c_int::from(p_ai()));
+    b.set_b_p_ai(p_ai());
     copy_sctx(b, BUF_OPT_AUTOINDENT);
-    b.set_b_p_ai_nopaste(c_int::from(paste_saved(|saved| saved.ai)));
+    b.set_b_p_ai_nopaste(paste_saved(|saved| saved.ai));
     b.set_b_p_sw(p_sw());
     copy_sctx(b, BUF_OPT_SHIFTWIDTH);
     b.set_b_p_scbk(p_scbk());
@@ -384,30 +384,30 @@ fn copy_editing_options(b: Buf) {
     copy_sctx(b, BUF_OPT_WRAPMARGIN);
     b.set_b_p_wm_nopaste(paste_saved(|saved| saved.wm));
     b.set_b_p_wm_nobin(bin_save().wm);
-    b.set_b_p_bin(c_int::from(p_bin()));
+    b.set_b_p_bin(p_bin());
     copy_sctx(b, BUF_OPT_BINARY);
-    b.set_b_p_bomb(c_int::from(p_bomb()));
+    b.set_b_p_bomb(p_bomb());
     copy_sctx(b, BUF_OPT_BOMB);
-    b.set_b_p_et(c_int::from(p_et()));
+    b.set_b_p_et(p_et());
     copy_sctx(b, BUF_OPT_EXPANDTAB);
-    b.set_b_p_fixeol(c_int::from(p_fixeol()));
+    b.set_b_p_fixeol(p_fixeol());
     copy_sctx(b, BUF_OPT_FIXENDOFLINE);
-    b.set_b_p_follow(c_int::from(p_follow()));
+    b.set_b_p_follow(p_follow());
     copy_sctx(b, BUF_OPT_FOLLOW);
-    b.set_b_p_et_nobin(c_int::from(bin_save().et));
-    b.set_b_p_et_nopaste(c_int::from(paste_saved(|saved| saved.et)));
-    b.set_b_p_ml(c_int::from(p_ml()));
+    b.set_b_p_et_nobin(bin_save().et);
+    b.set_b_p_et_nopaste(paste_saved(|saved| saved.et));
+    b.set_b_p_ml(p_ml());
     copy_sctx(b, BUF_OPT_MODELINE);
-    b.set_b_p_ml_nobin(c_int::from(bin_save().ml));
-    b.set_b_p_inf(c_int::from(p_inf()));
+    b.set_b_p_ml_nobin(bin_save().ml);
+    b.set_b_p_inf(p_inf());
     copy_sctx(b, BUF_OPT_INFERCASE);
 
     // `:noswapfile` wins over the global 'swapfile', and leaves the
     // script context alone because nothing set it.
     if cmdmod_has(CmdModFlags::NOSWAPFILE) {
-        b.set_b_p_swf(0);
+        b.set_b_p_swf(false);
     } else {
-        b.set_b_p_swf(c_int::from(p_swf()));
+        b.set_b_p_swf(p_swf());
         copy_sctx(b, BUF_OPT_SWAPFILE);
     }
 }
@@ -453,12 +453,12 @@ fn copy_text_options(b: Buf) {
     copy_sctx(b, BUF_OPT_NRFORMATS);
     b.edit().b_p_mps = p_mps(dup);
     copy_sctx(b, BUF_OPT_MATCHPAIRS);
-    b.set_b_p_si(c_int::from(p_si()));
+    b.set_b_p_si(p_si());
     copy_sctx(b, BUF_OPT_SMARTINDENT);
     b.set_b_p_channel(0 as OptInt);
-    b.set_b_p_ci(c_int::from(p_ci()));
+    b.set_b_p_ci(p_ci());
     copy_sctx(b, BUF_OPT_COPYINDENT);
-    b.set_b_p_cin(c_int::from(p_cin()));
+    b.set_b_p_cin(p_cin());
     copy_sctx(b, BUF_OPT_CINDENT);
     b.edit().b_p_cink = p_cink(dup);
     copy_sctx(b, BUF_OPT_CINKEYS);
@@ -471,11 +471,11 @@ fn copy_text_options(b: Buf) {
     // 'filetype' and 'syntax' start empty: the autocommands that
     // set them have not run for this buffer yet.
     b.edit().b_p_ft = None;
-    b.set_b_p_pi(c_int::from(p_pi()));
+    b.set_b_p_pi(p_pi());
     copy_sctx(b, BUF_OPT_PRESERVEINDENT);
     b.edit().b_p_cinw = p_cinw(dup);
     copy_sctx(b, BUF_OPT_CINWORDS);
-    b.set_b_p_lisp(c_int::from(p_lisp()));
+    b.set_b_p_lisp(p_lisp());
     copy_sctx(b, BUF_OPT_LISP);
     b.edit().b_p_syn = None;
     b.set_b_p_smc(p_smc());
@@ -525,9 +525,9 @@ fn copy_expression_options(b: Buf) {
 fn unset_global_local_options(b: Buf) {
     // The global-local options start unset, reading through to the
     // global value.
-    b.set_b_p_ac(-1);
-    b.set_b_p_ar(-1);
-    b.set_b_p_fs(-1);
+    b.set_b_p_ac(None);
+    b.set_b_p_ar(None);
+    b.set_b_p_fs(None);
     b.set_b_p_ul(OptInt::from(NO_LOCAL_UNDOLEVEL));
     b.edit().b_p_bkc = None;
     b.edit().b_p_gefm = None;
@@ -558,7 +558,7 @@ fn unset_global_local_options(b: Buf) {
     b.edit().b_p_inex_flags = global_insecure_word(BUF_OPT_INCLUDEEXPR);
     b.edit().b_p_qe = p_qe(dup);
     copy_sctx(b, BUF_OPT_QUOTEESCAPE);
-    b.set_b_p_udf(c_int::from(p_udf()));
+    b.set_b_p_udf(p_udf());
     copy_sctx(b, BUF_OPT_UNDOFILE);
 }
 
@@ -587,7 +587,7 @@ fn copy_help_sensitive_options(b: Buf, dont_do_help: bool, save_p_isk: Option<XS
     if b.read().b_p_bt.bytes().first() == Some(&b'h') {
         b.edit().b_p_bt = None;
     }
-    b.set_b_p_ma(c_int::from(p_ma()));
+    b.set_b_p_ma(p_ma());
     copy_sctx(b, BUF_OPT_MODIFIABLE);
     true
 }
@@ -609,7 +609,7 @@ fn vts_array(buffer: Buf) -> TabStopArray {
 
 /// `-M`: make every buffer unmodifiable, default included.
 pub(crate) fn reset_modifiable() {
-    Buf::current().set_b_p_ma(0);
+    Buf::current().set_b_p_ma(false);
     P_MA.set(false);
     change_option_default(OPT_MODIFIABLE, OptVal::Boolean(Some(false)));
 }

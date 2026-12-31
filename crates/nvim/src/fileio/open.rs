@@ -192,7 +192,7 @@ pub(crate) fn open_source<'a>(
     // in readonly mode, and only touch b_p_ro when BufFlags::CHECK_RO is set.
     let check_readonly = how.newfile && Buf::current().b_flags().has(BufFlags::CHECK_RO);
     if check_readonly && !READONLYMODE.get() {
-        Buf::current().set_b_p_ro(c_int::from(false));
+        Buf::current().set_b_p_ro(false);
     }
 
     let (file_info, swap_mode) = if how.newfile && !how.stdin && !how.buffer && !how.fifo {
@@ -222,20 +222,20 @@ pub(crate) fn open_source<'a>(
     // Only set the 'ro' flag for readonly files the first time they
     // are loaded. Help files always get readonly mode.
     if (check_readonly && file_readonly) || Buf::current().b_help() {
-        Buf::current().set_b_p_ro(c_int::from(true));
+        Buf::current().set_b_p_ro(true);
     }
 
     if how.set_options {
         // Don't change 'eol' when reading from a buffer: it was
         // already set correctly when stdin was read.
         if !how.buffer {
-            Buf::current().set_b_p_eof(c_int::from(false));
-            Buf::current().set_b_start_eof(c_int::from(false));
-            Buf::current().set_b_p_eol(c_int::from(true));
-            Buf::current().set_b_start_eol(c_int::from(true));
+            Buf::current().set_b_p_eof(false);
+            Buf::current().set_b_start_eof(false);
+            Buf::current().set_b_p_eol(true);
+            Buf::current().set_b_start_eol(true);
         }
-        Buf::current().set_b_p_bomb(c_int::from(false));
-        Buf::current().set_b_start_bomb(c_int::from(false));
+        Buf::current().set_b_p_bomb(false);
+        Buf::current().set_b_start_bomb(false);
     }
 
     // Create a swap file now, so that other Nvims are warned that we
@@ -449,7 +449,7 @@ fn cannot_open(
             c"[Permission Denied]"
         };
         Buf::current().file_message(sfname, gettext(note), None);
-        Buf::current().edit().b_p_ro = c_int::from(true); // must use "w!" now
+        Buf::current().edit().b_p_ro = true; // must use "w!" now
         return REFUSED;
     }
 
@@ -582,7 +582,7 @@ fn run_read_pre(
     let give_up = |answer: Unread| {
         NO_WAIT_RETURN.set(NO_WAIT_RETURN.get() - 1);
         MSG_SCROLL.set(msg_save);
-        Buf::current().edit().b_p_ro = c_int::from(true); // must use "w!" now
+        Buf::current().edit().b_p_ro = true; // must use "w!" now
         Err(answer)
     };
     if aborting() {

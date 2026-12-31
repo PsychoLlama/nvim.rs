@@ -29,7 +29,7 @@ pub fn diff_redraw(dofold: bool) {
     for wp in windows() {
         // The window is live but its buffer may already have been wiped, so
         // the pointer is compared, never read. The short circuit is upstream's.
-        if wp.wo_diff() == 0 || wp.surviving_buffer().is_none() {
+        if !wp.wo_diff() || wp.surviving_buffer().is_none() {
             continue;
         }
         wp.redraw_later(UPD_SOME_VALID);
@@ -68,7 +68,7 @@ pub fn diff_redraw(dofold: bool) {
 
     // Whichever window took the larger filler count drives the other.
     if let Some(other) = wp_other.filter(|w| w.is_live())
-        && Win::current().wo_scb() != 0
+        && Win::current().wo_scb()
     {
         let pair = if used_max_fill_curwin {
             Some((other, Win::current()))
@@ -97,7 +97,7 @@ pub fn diff_status(window: Win, lnum: LineNr) -> Status {
     let tp = TabPage::current();
     // A live window's buffer is live; a diffed window always has one.
     let buf = window.buffer();
-    if tp.diff_len() == 0 || window.wo_diff() == 0 {
+    if tp.diff_len() == 0 || !window.wo_diff() {
         return Status::default();
     }
     // One past the last line is legal: that is where the filler for a
@@ -144,7 +144,7 @@ pub fn diff_check_fill(window: Win, lnum: LineNr) -> c_int {
 /// Unchanged, and further than `'diffopt'`'s `context:` from any change.  A
 /// window whose buffer is the only one in the diff folds nothing.
 pub fn diff_infold(window: Win, lnum: LineNr) -> bool {
-    if window.wo_diff() == 0 {
+    if !window.wo_diff() {
         return false;
     }
     // `window` may be in another tab page.

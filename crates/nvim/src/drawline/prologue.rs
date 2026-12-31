@@ -54,7 +54,7 @@ pub(crate) fn prepare_line(
     if col_rows == 0 && s.draw_text {
         // `extra_check` is the character loop's "nothing here needs the
         // slow path" test; every source of per-character work sets it.
-        s.extra_check = window.wo_lbr() != 0;
+        s.extra_check = window.wo_lbr();
         s.start_syntax(window, lnum);
         s.check_decor_providers = true;
 
@@ -98,13 +98,13 @@ pub(crate) fn prepare_line(
 
     s.lcs_eol = window.lcs_eol();
     s.lcs_prec_todo = window.lcs_prec();
-    if window.wo_list() != 0 && !s.has_foldtext && s.draw_text {
+    if window.wo_list() && !s.has_foldtext && s.draw_text {
         s.listchars_columns(window);
     }
 
     // 'nowrap', or 'wrap' with a line scrolled sideways: advance to the
     // first character that is on screen.
-    s.start_vcol = if window.wo_wrap() != 0 {
+    s.start_vcol = if window.wo_wrap() {
         if wlv.startrow == 0 {
             window.w_skipcol().get()
         } else {
@@ -133,7 +133,7 @@ pub(crate) fn prepare_line(
         s.extra_check = true;
     }
     // 'linebreak' looks ahead over what the next word displays.
-    if window.wo_lbr() != 0
+    if window.wo_lbr()
         && col_rows == 0
         && s.draw_text
         && !s.has_foldtext
@@ -196,7 +196,7 @@ impl LineSetup {
                 && wlv.lnum == Win::current().cursor().lnum(),
             has_fold,
             has_foldtext,
-            is_wrapped: window.wo_wrap() != 0 && !has_fold,
+            is_wrapped: window.wo_wrap() && !has_fold,
             // The line one past the end of the buffer exists only to carry
             // the filler lines below the last one.
             draw_text: !concealed && wlv.lnum != window.w_buffer().line_count() + 1,
@@ -429,7 +429,7 @@ impl LineSetup {
 
     /// Apply `'cursorline'` to this line, if it is the cursor's.
     fn cursorline(&mut self, wlv: &mut WinLineVars, window: Win) {
-        if window.wo_cul() == 0
+        if !window.wo_cul()
             || u32::from(window.w_p_culopt_flags()) == OPT_CULOPT_FLAG_NUMBER
             || wlv.lnum != window.w_cursorline()
             // Not while Visual mode is active: it would stop being clear
@@ -629,7 +629,7 @@ impl LineSetup {
     fn skip_to_start_vcol(&mut self, wlv: &mut WinLineVars, window: Win, spv: &mut SpellVars) {
         let start_vcol = self.start_vcol;
         // A line drawn without text has nothing to conceal.
-        let spans = if window.wo_wrap() != 0
+        let spans = if window.wo_wrap()
             && self.line.byte(0) != b'\0'
             && line_has_extconceal(window, wlv.lnum)
         {
@@ -659,7 +659,7 @@ impl LineSetup {
                 break;
             }
             (at, ci) = c_next_cluster(line, at, ci);
-            if window.wo_list() != 0 {
+            if window.wo_list() {
                 multispace = window.track_multispace(line, self.leadcol, multispace, prev_at, at);
             }
         }
@@ -676,7 +676,7 @@ impl LineSetup {
         // or Visual mode is active, or when a fold is being drawn — all of
         // which still have something to draw out there.
         if wlv.vcol < ColNr::new(start_vcol)
-            && (window.wo_cuc() != 0
+            && (window.wo_cuc()
                 || wlv.color_col != NO_COLOR_COL
                 || virtual_active(window)
                 || (visual_active() && window.w_buffer() == Win::current().w_buffer())
@@ -701,7 +701,7 @@ impl LineSetup {
 
         // With a non-zero `w_skipcol` the first row still owes a
         // 'showbreak'.
-        if window.wo_wrap() != 0 {
+        if window.wo_wrap() {
             wlv.need_showbreak = true;
         }
 

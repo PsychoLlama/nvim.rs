@@ -260,7 +260,7 @@ pub fn set_rw_fname(fname: Option<&CStr>, sfname: Option<&CStr>) -> Result<(), F
     let buf = Buf::current_raw();
 
     // It's like the unnamed buffer is deleted...
-    if Buf::current().b_p_bl() != 0 {
+    if Buf::current().b_p_bl() {
         autocmd_for_curbuf(AutoEvent::BufDelete);
     }
     autocmd_for_curbuf(AutoEvent::BufWipeout);
@@ -280,7 +280,7 @@ pub fn set_rw_fname(fname: Option<&CStr>, sfname: Option<&CStr>) -> Result<(), F
 
     // ...and a new named one is created.
     autocmd_for_curbuf(AutoEvent::BufNew);
-    if Buf::current().b_p_bl() != 0 {
+    if Buf::current().b_p_bl() {
         autocmd_for_curbuf(AutoEvent::BufAdd);
     }
     if aborting() {
@@ -309,7 +309,7 @@ pub fn prep_exarg(excmd: &mut ExArg, buffer: Buf) {
     excmd.bad_char = buffer.b_bad_char();
     let ff = buffer.read().b_p_ff.first_byte();
     excmd.force_ff = (ff != 0).then_some(ff);
-    excmd.force_bin = Some(buffer.b_p_bin() != 0);
+    excmd.force_bin = Some(buffer.b_p_bin());
     excmd.read_edit = false;
     excmd.forceit = false;
 }
@@ -333,9 +333,9 @@ pub fn set_file_options(set_options: bool, excmd: Option<&mut ExArg>) {
     // Set or reset 'binary'.
     if let Some(forced_bin) = forced.and_then(|command| command.force_bin) {
         let oldval = Buf::current().b_p_bin();
-        Buf::current().set_b_p_bin(c_int::from(forced_bin));
-        let bin = Buf::current().b_p_bin() != 0;
-        set_options_bin(oldval != 0, bin, OptionSetFlags::LOCAL);
+        Buf::current().set_b_p_bin(forced_bin);
+        let bin = Buf::current().b_p_bin();
+        set_options_bin(oldval, bin, OptionSetFlags::LOCAL);
     }
 }
 

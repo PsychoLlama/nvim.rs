@@ -962,7 +962,7 @@ mod tests {
         assert_eq!(win.syntax().read().b_syn_chartab[3], 7);
         let read = buffer.syn_block_read();
         assert_eq!(read.b_syn_chartab[3], 7);
-        assert!(catch_unwind(AssertUnwindSafe(|| buffer.set_b_changed(1))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| buffer.set_b_changed(true))).is_err());
         assert_eq!(
             win.syntax().read().b_syn_chartab[3],
             7,
@@ -984,10 +984,10 @@ mod tests {
         let _held = editor_state_lock();
         let buffer = bare_buffer();
         let copy = buffer;
-        copy.set_b_changed(1);
-        assert_eq!(buffer.b_changed(), 1);
+        copy.set_b_changed(true);
+        assert!(buffer.b_changed());
         free_bare_buffer(buffer);
-        let caught = catch_unwind(AssertUnwindSafe(move || copy.edit().b_changed = 0));
+        let caught = catch_unwind(AssertUnwindSafe(move || copy.edit().b_changed = false));
         assert!(caught.is_err(), "a stale buffer handle written through");
     }
 }

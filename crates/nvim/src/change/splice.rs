@@ -84,7 +84,7 @@ pub(crate) fn changed_lines_invalidate_win(
     // Inline virtual text under 'wrap', and virtual lines, make the line
     // after the change part of it as far as the display cache goes.
     let widen =
-        xtra < 0 && window.wo_wrap() != 0 && buf_meta_total(window.buffer(), MT_META_INLINE) != 0
+        xtra < 0 && window.wo_wrap() && buf_meta_total(window.buffer(), MT_META_INLINE) != 0
             || xtra != 0 && buf_meta_total(window.buffer(), MT_META_LINES) != 0;
     if widen {
         lnume += 1;
@@ -268,11 +268,11 @@ fn redraw_win_for_change(window: Win, mut lnum: LineNr, col: ColNr, lnume: LineN
 
     // 'relativenumber' always needs a redraw when lines came or went, even
     // if the cursor did not move.
-    if window.wo_rnu() != 0 && xtra != 0 {
+    if window.wo_rnu() && xtra != 0 {
         window.set_w_last_cursor_lnum_rnu(LineNr::ZERO);
     }
 
-    if window.wo_cul() != 0 && window.w_last_cursorline() >= lnum {
+    if window.wo_cul() && window.w_last_cursorline() >= lnum {
         if window.w_last_cursorline() < lnume {
             // 'cursorline' was inside the change: the loop above has
             // already invalidated it in w_lines[].
@@ -296,7 +296,7 @@ fn changed_common(buffer: Buf, lnum: LineNr, col: ColNr, lnume: LineNr, xtra: i3
         if win.w_buffer() != buffer {
             continue;
         }
-        if win.wo_diff() != 0 && diff_internal() != 0 {
+        if win.wo_diff() && diff_internal() != 0 {
             TabPage::current().set_tp_diff_update(1);
             diff_update_line(lnum);
         }
@@ -360,9 +360,9 @@ pub fn changed_bytes(lnum: LineNr, col: ColNr) {
     buf_updates_send_changes(Buf::current(), lnum, 1, 1);
 
     // Diff highlighting in the other diff windows may need updating too.
-    if Win::current().wo_diff() != 0 {
+    if Win::current().wo_diff() {
         for wp in windows() {
-            if wp.wo_diff() != 0 && !wp.is_current() {
+            if wp.wo_diff() && !wp.is_current() {
                 wp.redraw_later(UPD_VALID);
                 let wlnum = diff_lnum_win(lnum, wp);
                 if wlnum > LineNr::ZERO {
@@ -496,14 +496,14 @@ pub fn changed_lines(
     changed_lines_redraw_buf(buffer, lnum, lnume, xtra);
 
     let diff_same_lines = xtra == 0
-        && Win::current().wo_diff() != 0
+        && Win::current().wo_diff()
         && Win::current().w_buffer() == buffer
         && diff_internal() == 0;
     if diff_same_lines {
         // With the line count unchanged, mark_adjust() is never called, so
         // the other diff buffers still have to be marked for display.
         for wp in windows() {
-            if wp.wo_diff() != 0 && !wp.is_current() {
+            if wp.wo_diff() && !wp.is_current() {
                 wp.redraw_later(UPD_VALID);
                 let wlnum = diff_lnum_win(lnum, wp);
                 if wlnum > LineNr::ZERO {

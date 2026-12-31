@@ -99,10 +99,10 @@ pub(crate) fn ex_syncbind(_excmd: &mut ExArg) {
     // The topline to use is the smallest that every bound window can
     // reach: one of them may be shorter than the rest.
     let mut vtopline: LineNr = LineNr::ONE;
-    if Win::current().wo_scb() != 0 {
+    if Win::current().wo_scb() {
         vtopline = LineNr::new(get_vtopline(Win::current()));
         for wp in windows() {
-            if wp.wo_scb() != 0 && !wp.w_buffer().is_null() {
+            if wp.wo_scb() && !wp.w_buffer().is_null() {
                 let limit = LineNr::new(plines_m_win_fill(
                     wp,
                     LineNr::ONE,
@@ -115,7 +115,7 @@ pub(crate) fn ex_syncbind(_excmd: &mut ExArg) {
     }
 
     for wp in windows() {
-        if wp.wo_scb() != 0 {
+        if wp.wo_scb() {
             let y = vtopline.get() - get_vtopline(wp);
             if y > 0 {
                 wp.scrollup(y, true);
@@ -129,7 +129,7 @@ pub(crate) fn ex_syncbind(_excmd: &mut ExArg) {
         }
     }
 
-    if Win::current().wo_scb() != 0 {
+    if Win::current().wo_scb() {
         DID_SYNCBIND.set(true);
         checkpcmark();
         // The cursor moved with the scroll; CTRL-O puts it back.
@@ -227,12 +227,11 @@ pub(crate) fn ex_operators(excmd: &mut ExArg) {
         }
         _ => {
             // In a 'rightleft' window the two shift commands swap.
-            oa.op_type =
-                if c_int::from(excmd.cmdidx == CmdIdx::rshift) ^ Win::current().wo_rl() != 0 {
-                    OpType::Rshift
-                } else {
-                    OpType::Lshift
-                };
+            oa.op_type = if (excmd.cmdidx == CmdIdx::rshift) != Win::current().wo_rl() {
+                OpType::Rshift
+            } else {
+                OpType::Lshift
+            };
         }
     }
     run_ex_operator(&mut oa, excmd.amount);
@@ -514,7 +513,7 @@ pub(crate) fn ex_mark(excmd: &mut ExArg) {
 pub fn update_topline_cursor() {
     check_cursor(Win::current());
     Win::current().update_topline();
-    if Win::current().wo_wrap() == 0 {
+    if !Win::current().wo_wrap() {
         Win::current().validate_cursor();
     }
     update_curswant();

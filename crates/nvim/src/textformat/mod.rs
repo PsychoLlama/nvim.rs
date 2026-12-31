@@ -92,7 +92,7 @@ pub fn comp_textwidth(ff: bool) -> c_int {
         textwidth = win.w_view_width() - margin;
         textwidth -= win_fdccol_count(win);
         textwidth -= win.w_scwidth();
-        if win.wo_nu() != 0 || win.wo_rnu() != 0 {
+        if win.wo_nu() || win.wo_rnu() {
             textwidth -= 8;
         }
     }

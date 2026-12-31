@@ -428,7 +428,7 @@ fn settle_buffer(flags: EcmdFlags, state: &mut Ecmd, other_file: bool) -> Result
     } else if !Buf::current().b_help() {
         // Don't make a buffer listed if it's a help buffer.  Useful when
         // using CTRL-O to go back to a help file.
-        set_buflisted(1);
+        set_buflisted(true);
     }
 
     if !buf.is_current() || aborting() {
@@ -458,14 +458,14 @@ fn finish_window(command: Option<&CStr>, state: &Ecmd) {
     // Tell the diff stuff that this buffer is new and/or needs updating.
     // Also needed when re-editing the same buffer, because unloading will
     // have removed it as a diff buffer.
-    if Win::current().wo_diff() != 0 {
+    if Win::current().wo_diff() {
         diff_buf_add(Buf::current());
         diff_invalidate(Buf::current());
     }
     // If the window options were changed we may need to set the spell
     // language.  Can only be done once the buffer is properly set up.
     if state.did_get_winopts
-        && Win::current().wo_spell() != 0
+        && Win::current().wo_spell()
         && c_int::from(Win::current().syntax().read().spell.b_p_spl.first_byte()) != 0
     {
         let _ = parse_spelllang(Win::current());

@@ -786,7 +786,7 @@ fn has_percent_s(opt: &[u8]) -> bool {
 
 /// Print line `lnum`, without the leading newline `:print` puts out.
 pub fn print_line_no_prefix(lnum: LineNr, use_number: bool, list: bool) {
-    if Win::current().wo_nu() != 0 || use_number {
+    if Win::current().wo_nu() || use_number {
         // Highlight line nrs, right-aligned in 'numberwidth' columns.
         let width = usize::try_from(number_width(Win::current())).unwrap_or(0);
         msg_bytes(format!("{lnum:>width$} ").as_bytes(), HLF_N + 1, false);

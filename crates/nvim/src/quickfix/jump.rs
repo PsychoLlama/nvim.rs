@@ -165,7 +165,7 @@ fn escape_winfixbuf(
     forceit: bool,
     opened_window: &mut bool,
 ) -> Option<bool> {
-    if forceit || Win::current().wo_wfb() == 0 || Some(Buf::current().handle()) == fnum {
+    if forceit || !Win::current().wo_wfb() || Some(Buf::current().handle()) == fnum {
         return Some(true);
     }
     if qi.kind() == QFLT_LOCATION {
@@ -175,18 +175,18 @@ fn escape_winfixbuf(
     }
     // Try the previously used window, if it can take another buffer.
     let usable = prev_window()
-        .filter(|p| win_valid(p.id()) && p.wo_wfb() == 0 && !buf_is_quickfix(p.buffer_or_none()));
+        .filter(|p| win_valid(p.id()) && !p.wo_wfb() && !buf_is_quickfix(p.buffer_or_none()));
     if let Some(prev) = usable {
         win_goto(prev);
     }
-    if Win::current().wo_wfb() == 0 {
+    if !Win::current().wo_wfb() {
         return Some(true);
     }
     // Split off a window, which is 'nowinfixbuf'.
     if win_split(0, 0).is_ok() {
         *opened_window = true;
     }
-    if Win::current().wo_wfb() == 0 {
+    if !Win::current().wo_wfb() {
         return Some(true);
     }
     // The split failed, or autocommands set 'winfixbuf' again or sent

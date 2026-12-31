@@ -59,7 +59,7 @@ fn may_force_numberwidth_recompute(buffer: Buf, unplace: bool) {
     for wp in tab_windows() {
         if wp.w_buffer() == buffer
             && wp.w_minscwidth() == SCL_NUM
-            && (wp.wo_nu() != 0 || wp.wo_rnu() != 0)
+            && (wp.wo_nu() || wp.wo_rnu())
             && (unplace || wp.w_nrwidth_width() < 2)
         {
             wp.set_w_nrwidth_line_count(LineNr::ZERO);

@@ -78,9 +78,9 @@ pub(crate) fn spell_suggest(count: c_int) {
     // `z=` works with 'spell' off, but 'spelllang' has to be parsed
     // for it, which is what turning the option on does.
     let wo_spell_save = Win::current().wo_spell();
-    if Win::current().wo_spell() == 0 {
+    if !Win::current().wo_spell() {
         let _ = parse_spelllang(Win::current());
-        Win::current().set_wo_spell(1);
+        Win::current().set_wo_spell(true);
     }
     // Autocommands may have changed the buffer and made the cursor
     // invalid.

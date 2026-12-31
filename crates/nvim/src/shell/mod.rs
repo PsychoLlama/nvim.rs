@@ -427,7 +427,7 @@ fn write_output(output: &mut [u8], eof: bool) -> usize {
     let mut start = 0;
     let mut off = 0;
     while start + off < output.len() {
-        let binary = Buf::current().b_p_bin() != 0;
+        let binary = Buf::current().b_p_bin();
         let at = start + off;
         let byte = output[at];
         // CRLF, except in binary mode, where the CR is kept.

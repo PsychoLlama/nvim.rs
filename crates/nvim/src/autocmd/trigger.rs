@@ -239,7 +239,7 @@ fn deferred_event(
 /// plugin's scratch space), and inside another `OptionSet`.
 pub(crate) fn aucmd_defer_modified(buffer: Buf, new_val: bool) {
     if !has_event(AutoEvent::OptionSet)
-        || (buf_is_nofile(Some(buffer)) && buffer.b_p_bl() == 0)
+        || (buf_is_nofile(Some(buffer)) && !buffer.b_p_bl())
         || !with_vim_var_str(Vv::OptionType, CStr::is_empty)
     {
         return;

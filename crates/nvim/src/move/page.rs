@@ -95,7 +95,7 @@ fn pagescroll_with(
     // An error when neither the viewport nor the cursor changed.
     if !did_move {
         beep_flush();
-    } else if win.wo_sms() == 0 {
+    } else if !win.wo_sms() {
         beginline(BeginlineOpts::SOL | BeginlineOpts::FIX);
     } else if p_sol() {
         nv_g_home_m_cmd(cmd_arg);
@@ -142,7 +142,7 @@ fn half_page(win: Win, dir: Direction, count: c_int, saved: Saved, op: Op) -> bo
 
     // Move the cursor by the same number of screen lines, skipping over
     // concealed lines as those were not counted in `curscount` either.
-    if win.wo_wrap() != 0 {
+    if win.wo_wrap() {
         nv_screengo(op, dir, curscount, true);
     } else if dir == FORWARD {
         cursor_down_inner(win, curscount, true);
@@ -226,8 +226,8 @@ pub fn do_check_cursorbind() {
         win.make_current();
         win.buffer().make_current();
         // Skip the original window, and the ones with 'nocursorbind'.
-        if win != old_curwin && win.wo_crb() != 0 {
-            win.cursor().set_lnum(if win.wo_diff() != 0 {
+        if win != old_curwin && win.wo_crb() {
+            win.cursor().set_lnum(if win.wo_diff() {
                 diff_get_corresponding_line(old_curbuf, cursor.lnum)
             } else {
                 cursor.lnum
@@ -244,7 +244,7 @@ pub fn do_check_cursorbind() {
             check_cursor(win);
             // Avoid a scroll here for the cursor position: 'scrollbind' is
             // more important.
-            if win.wo_scb() == 0 {
+            if !win.wo_scb() {
                 win.validate_cursor();
             }
             RESTART_EDIT.set(restart_edit_save);
@@ -254,7 +254,7 @@ pub fn do_check_cursorbind() {
             win.redraw_later(UPD_VALID);
 
             // Only scroll when 'scrollbind' has not done it already.
-            if win.wo_scb() == 0 {
+            if !win.wo_scb() {
                 win.update_topline();
             } else {
                 // A later view query must not scroll an already bound view.

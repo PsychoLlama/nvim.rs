@@ -519,24 +519,24 @@ pub(crate) fn prepare_help_buffer() {
     );
 
     Buf::current().set_b_p_ts(8);
-    Buf::current().edit().b_p_ma = 0; // not modifiable
-    Buf::current().edit().b_p_bin = 0; // reset 'bin' before reading the file
+    Buf::current().edit().b_p_ma = false; // not modifiable
+    Buf::current().edit().b_p_bin = false; // reset 'bin' before reading the file
     let win = Win::current();
     let mut edit = win.edit();
     let wo = &mut edit.w_onebuf_opt;
-    wo.wo_list = 0;
-    wo.wo_nu = 0;
-    wo.wo_rnu = 0;
-    wo.wo_scb = 0; // no scroll binding
-    wo.wo_crb = 0; // no cursor binding
-    wo.wo_arab = 0;
-    wo.wo_rl = 0; // help windows are left-to-right
-    wo.wo_fen = 0; // no folding
-    wo.wo_diff = 0;
-    wo.wo_spell = 0;
+    wo.wo_list = false;
+    wo.wo_nu = false;
+    wo.wo_rnu = false;
+    wo.wo_scb = false; // no scroll binding
+    wo.wo_crb = false; // no cursor binding
+    wo.wo_arab = false;
+    wo.wo_rl = false; // help windows are left-to-right
+    wo.wo_fen = false; // no folding
+    wo.wo_diff = false;
+    wo.wo_spell = false;
 
     drop(edit);
-    set_buflisted(0);
+    set_buflisted(false);
 }
 
 /// Populate `*local-additions*` in `help.txt`.

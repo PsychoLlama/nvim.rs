@@ -44,7 +44,7 @@ fn is_break(c: c_int) -> bool {
 /// blank followed by a non-blank, outside the leading whitespace.
 pub(super) fn breaks_here(csarg: &CharsizeArg<'_>, at: usize, lbr_char: c_int) -> bool {
     let wp = csarg.win;
-    if wp.wo_lbr() == 0 || wp.wo_wrap() == 0 || wp.w_view_width() == 0 {
+    if !wp.wo_lbr() || !wp.wo_wrap() || wp.w_view_width() == 0 {
         return false;
     }
     if lbr_char <= 0 || !is_break(lbr_char) {

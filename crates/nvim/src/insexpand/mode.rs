@@ -154,7 +154,7 @@ pub fn check_compl_option(dict_opt: bool) -> bool {
     let buffer = Buf::current();
     let empty = if dict_opt {
         let unset = buffer.read().b_p_dict.bytes().is_empty() && p_dict(CStr::is_empty);
-        unset && Win::current().wo_spell() == 0
+        unset && !Win::current().wo_spell()
     } else {
         buffer.read().b_p_tsr.bytes().is_empty()
             && p_tsr(CStr::is_empty)
@@ -446,10 +446,9 @@ pub(crate) fn ins_compl_need_restart() -> bool {
     COMPL_WAS_INTERRUPTED.get() || ins_compl_refresh_always()
 }
 
-/// `'autocomplete'`, buffer-local value first (`-1` means "unset").
+/// `'autocomplete'`, buffer-local value first.
 pub(crate) fn ins_compl_has_autocomplete() -> bool {
-    let local = Buf::current().b_p_ac();
-    if local >= 0 { local != 0 } else { p_ac() }
+    Buf::current().b_p_ac().unwrap_or_else(p_ac)
 }
 
 /// How much of the leader has been typed: the cursor's distance from

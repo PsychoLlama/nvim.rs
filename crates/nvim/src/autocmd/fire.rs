@@ -492,7 +492,7 @@ fn fire(
     let save_autocmd_match = AUTOCMD_MATCH.take();
     let save_autocmd_busy = AUTOCMD_BUSY.get();
     let save_autocmd_nested = AUTOCMD_NESTED.get();
-    let save_changed = Buf::current().b_changed() != 0;
+    let save_changed = Buf::current().b_changed();
     let old_curbuf = Buf::current_raw();
 
     let names = publish_names(event, pattern, afile, buffer);
@@ -606,10 +606,10 @@ fn fire(
 
     // Only if we are still in the same buffer.
     if Buf::current_raw() == old_curbuf && keeps_changed_flag(event) {
-        if Buf::current().b_changed() != ::core::ffi::c_int::from(save_changed) {
+        if Buf::current().b_changed() != save_changed {
             NEED_MAKETITLE.set(true);
         }
-        Buf::current().set_b_changed(::core::ffi::c_int::from(save_changed));
+        Buf::current().set_b_changed(save_changed);
     }
 
     // The patterns and commands marked deleted can really go now.

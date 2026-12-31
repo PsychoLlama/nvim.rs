@@ -65,7 +65,7 @@ impl Buf {
             crlf,
             // Do not count the last line break with 'noeol' and either
             // 'bin' or 'nofixeol'.
-            last_missing: (b.b_p_fixeol() == 0 || b.b_p_bin() != 0) && b.b_p_eol() == 0,
+            last_missing: (!b.b_p_fixeol() || b.b_p_bin()) && !b.b_p_eol(),
         };
         with_memline(b, |ml, host| {
             ml.find_line_or_offset(lnum, offp, breaks, can_cache, host)

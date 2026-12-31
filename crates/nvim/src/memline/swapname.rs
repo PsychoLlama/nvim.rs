@@ -391,7 +391,7 @@ fn resolve_swapfile_clash(buffer: Buf, fname: &CStr, buf_fname: &CStr) -> bool {
     }
 
     match choice {
-        Some(SwapExistsChoice::Readonly) => buffer.edit().b_p_ro = 1,
+        Some(SwapExistsChoice::Readonly) => buffer.edit().b_p_ro = true,
         Some(SwapExistsChoice::Recover) => SWAP_EXISTS_ACTION.set(SEA_RECOVER),
         Some(SwapExistsChoice::Delete) => {
             os_remove(fname);

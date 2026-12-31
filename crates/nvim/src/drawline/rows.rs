@@ -194,7 +194,7 @@ impl Cells {
             && (wlv.col <= self.left_columns_width
                 || self.byte() != b'\0'
                 || wlv.filler_todo > 0
-                || (window.wo_list() != 0
+                || (window.wo_list()
                     && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY
                     && self.lcs_eol_todo)
                 || (wlv.extra_todo != 0
@@ -217,7 +217,7 @@ impl Cells {
             && self.lcs_eol_todo                          // the "eol" is still to come
             && wlv.row != f.endrow - 1                    // not the last row shown
             && self.view_width == grid_width              // the window spans its grid
-            && window.wo_rl() == 0; // not right-to-left
+            && !window.wo_rl(); // not right-to-left
 
         let mut draw_col = wlv.col - wlv.boguscols;
         let span = as_index(wlv.off)..as_index(wlv.off + self.view_width - draw_col);
@@ -244,7 +244,7 @@ impl Cells {
             let overflow =
                 with_decor_virt(at.link, |vt| vt.data.lines()[at.line as usize].overflow);
             let scroll = overflow == VirtLineOverflow::Scroll
-                || (overflow == VirtLineOverflow::Auto && window.wo_wrap() == 0);
+                || (overflow == VirtLineOverflow::Auto && !window.wo_wrap());
             if scroll {
                 self.virt_line_skip_cells = window.w_leftcol().get();
             }
@@ -359,7 +359,7 @@ impl Cells {
         // Keep end-of-line virtual text separated from the line or a
         // displayed 'listchars' eol character.
         let eol_skip = ::core::ffi::c_int::from(
-            self.eol_extra_cell == 0 && (self.lcs_eol_todo || window.wo_list() != 0),
+            self.eol_extra_cell == 0 && (self.lcs_eol_todo || window.wo_list()),
         );
         if self.has_decor {
             decor_redraw_eol(window, &mut wlv.line_attr, wlv.col + eol_skip);
@@ -373,7 +373,7 @@ impl Cells {
             }
         });
 
-        if (window.wo_cuc() != 0
+        if (window.wo_cuc()
             && window.w_virtcol() >= ColNr::new(wlv.hl_vcol() - self.eol_extra_cell)
             && (window.w_virtcol().get() as isize)
                 < self.view_width as ptrdiff_t * (wlv.row - wlv.startrow + 1) as ptrdiff_t
@@ -457,7 +457,7 @@ impl Cells {
             wlv.advance_color_col(window, wlv.hl_vcol());
 
             let mut col_attr = base_attr;
-            if window.wo_cuc() != 0
+            if window.wo_cuc()
                 && wlv.hl_vcol() == window.w_virtcol().get()
                 && wlv.lnum != window.cursor().lnum()
             {

@@ -70,8 +70,8 @@ pub fn findmatchlimit(op: Option<&mut OpArg>, target: Target, limits: &Limits) -
 pub(crate) fn bracket_rules(pairs: &[u8]) -> Rules<'_> {
     Rules {
         pairs,
-        lisp: Buf::current().b_p_lisp() != 0,
-        right_to_left: Win::current().wo_rl() != 0,
+        lisp: Buf::current().b_p_lisp(),
+        right_to_left: Win::current().wo_rl(),
         count_quoted: cpo_has(CpoFlag::MATCH),
         count_escaped: cpo_has(CpoFlag::MATCHBSL),
     }
@@ -80,7 +80,7 @@ pub(crate) fn bracket_rules(pairs: &[u8]) -> Rules<'_> {
 /// The byte column a `//` comment starts at on `line`, if it has one; with
 /// 'lisp' set, a `;` comment.
 pub fn check_linecomment(line: &[u8]) -> Option<usize> {
-    ::bracket::lexical::line_comment(line, Buf::current().b_p_lisp() != 0)
+    ::bracket::lexical::line_comment(line, Buf::current().b_p_lisp())
 }
 
 /// Whether line `lnum` is empty or holds nothing but white space.

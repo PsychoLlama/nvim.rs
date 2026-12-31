@@ -270,8 +270,8 @@ fn do_ft_buf(
         SID_NONE,
     );
     debug_assert!(ftbuf.swap_file_closed(), "the swap file is closed");
-    ftbuf.set_b_p_swf(0);
-    ftbuf.set_b_p_ml(0);
+    ftbuf.set_b_p_swf(false);
+    ftbuf.set_b_p_ml(false);
     ftbuf.edit().b_p_ft = Some(XString::from_cstr(filetype));
     // SAFETY: the autocommand tables are the editor's own.
     if !has_event(AutoEvent::FileType) {

@@ -368,10 +368,10 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
 
     ins_redraw(true);
 
-    if Win::current().wo_scb() != 0 {
+    if Win::current().wo_scb() {
         do_check_scrollbind(true);
     }
-    if Win::current().wo_crb() != 0 {
+    if Win::current().wo_crb() {
         do_check_cursorbind();
     }
     if s.count <= 1 {
@@ -429,8 +429,8 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
 /// allows.  Not with 'smoothscroll', and not while repeating an insert.
 fn may_scroll_for_wrap(s: &mut InsertState) {
     if !(Buf::current().b_mod_set()
-        && Win::current().wo_wrap() != 0
-        && Win::current().wo_sms() == 0
+        && Win::current().wo_wrap()
+        && !Win::current().wo_sms()
         && !s.did_backspace
         && Win::current().w_topline() == s.old_topline
         && Win::current().w_topfill() == s.old_topfill
@@ -562,7 +562,7 @@ pub(crate) fn insert_execute(s: &mut InsertState, key: Key) -> Step {
         }
     }
 
-    if Win::current().wo_rl() != 0 {
+    if Win::current().wo_rl() {
         s.c = mirror_arrow_key(s.c);
     }
 

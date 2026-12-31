@@ -536,8 +536,8 @@ mod tests {
         assert_eq!(Buf::current(), buffer);
         Win::current().cursor().set_lnum(LineNr::new(5));
         assert_eq!(win.cursor().lnum(), LineNr::new(5));
-        Buf::current().set_b_changed(1);
-        assert_eq!(win.buffer().b_changed(), 1);
+        Buf::current().set_b_changed(true);
+        assert!(win.buffer().b_changed());
         saved.restore();
         assert_eq!(Win::current_or_none(), None);
         assert_eq!(Buf::current_or_none(), None);

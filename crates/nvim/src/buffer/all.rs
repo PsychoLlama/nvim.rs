@@ -255,7 +255,7 @@ impl Buf {
         open_wins: &mut c_int,
     ) -> bool {
         // Check whether this buffer needs a window.
-        if !all && !self.ml().is_open() || self.b_p_bl() == 0 {
+        if !all && !self.ml().is_open() || !self.b_p_bl() {
             return true;
         }
 

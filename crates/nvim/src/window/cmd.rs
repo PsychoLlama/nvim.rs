@@ -123,7 +123,7 @@ pub fn do_window(nchar: Key, prenum: c_int, xchar: Key) {
         WindowCommand::Quit => run_with_count(c"quit", prenum),
         WindowCommand::Close => run_with_count(c"close", prenum),
         WindowCommand::ClosePreview => run_cmd(c"pclose"),
-        WindowCommand::GotoPreview => match windows().find(|wp| wp.wo_pvw() != 0) {
+        WindowCommand::GotoPreview => match windows().find(|wp| wp.wo_pvw()) {
             None => {
                 err(WinError::NoPreviewWindow);
             }
@@ -570,8 +570,8 @@ fn goto_file(nchar: Key, prenum1: c_int) {
     }
     if wp.is_none() && win_split(0, 0).is_ok() {
         let cur = Win::current();
-        cur.set_wo_scb(0);
-        cur.set_wo_crb(0);
+        cur.set_wo_scb(false);
+        cur.set_wo_crb(false);
         if edit_file(name.as_cstr()).is_err() {
             // Failed to open the file: close the window opened for it. An
             // aborted edit leaves `got_int` set, which would make the close

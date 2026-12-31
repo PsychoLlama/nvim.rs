@@ -226,7 +226,7 @@ pub(super) fn build_replacement(
     let counting = SUB_FLAGS.with(|flags| flags.do_count);
     if counting {
         // Prevent a function from accidentally changing the buffer.
-        Buf::current().set_b_p_ma(0);
+        Buf::current().set_b_p_ma(false);
     }
     // Held to the end of the function: the only path that reaches here with
     // `counting` set is the early return below.

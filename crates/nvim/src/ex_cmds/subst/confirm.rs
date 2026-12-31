@@ -66,7 +66,7 @@ fn prompt_visual(st: &Sub) -> Key {
     let mut len_change = 0 as c_int;
     let save_p_lz = p_lz();
     let save_p_fen = Win::current().wo_fen();
-    Win::current().set_wo_fen(0);
+    Win::current().set_wo_fen(false);
 
     // Invert the matched string; the inversion is removed afterwards.
     let redraw = Allow::redraw();
@@ -134,7 +134,7 @@ pub(super) fn ask_confirm(st: &mut Sub) -> Confirm {
     let mut typed = Key::NUL;
     let save_state = STATE.get();
     Win::current().cursor().set_col(st.regmatch.startpos[0].col);
-    if Win::current().wo_crb() != 0 {
+    if Win::current().wo_crb() {
         do_check_cursorbind();
     }
     // Held for the whole prompt: `'cpoptions'` is read once, where the C

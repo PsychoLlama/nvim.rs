@@ -186,7 +186,7 @@ impl Cells {
             let len = transchar_hex_into(&mut hex, Codepoint::new(self.char_code));
             let mut text = hex.map(|c| c.to_ne_bytes()[0]);
             let text = &mut text[..len];
-            if window.wo_rl() != 0 {
+            if window.wo_rl() {
                 text.reverse();
             }
             // The first character is this cell; the rest is the run.
@@ -488,7 +488,7 @@ impl Cells {
         window: Win,
         mb_c: ::core::ffi::c_int,
     ) {
-        if window.wo_lbr() == 0 {
+        if !window.wo_lbr() {
             return;
         }
         let lbr_char = if !self.cc.extconceal {
@@ -564,7 +564,7 @@ impl Cells {
             if mb_c == tab {
                 // See "Tab alignment" in `unprintable`.
                 wlv.fix_for_boguscols();
-                if !self.cc.extconceal && window.wo_list() == 0 {
+                if !self.cc.extconceal && !window.wo_list() {
                     wlv.tab_absorb_extconceal();
                 } else if !self.cc.extconceal
                     && window.lcs_tab1() != ScreenChar::EMPTY
@@ -575,7 +575,7 @@ impl Cells {
                     wlv.extra_todo += wlv.extconceal_off;
                 }
             }
-            if window.wo_list() == 0 {
+            if !window.wo_list() {
                 self.char_code = ::core::ffi::c_int::from(b' ');
                 self.cell_char = ScreenChar::ascii(b' ');
             }
@@ -586,7 +586,7 @@ impl Cells {
     /// the `'listchars'` character that stands for it. `prev_at` is where the
     /// character starts.
     pub(super) fn listchars(&mut self, wlv: &mut WinLineVars, window: Win, prev_at: usize) {
-        if window.wo_list() != 0 {
+        if window.wo_list() {
             self.in_multispace = self.char_code == ::core::ffi::c_int::from(b' ')
                 && (self.byte() == b' ' || (prev_at > 0 && self.line.byte(prev_at - 1) == b' '));
             if !self.in_multispace {
@@ -599,7 +599,7 @@ impl Cells {
 
         // 'list': change 160 to "nbsp" and a space to "space" — but not
         // when a composing character follows, which `char_len` reveals.
-        if window.wo_list() != 0
+        if window.wo_list()
             && ((((self.char_code == 160 && self.char_len == 2)
                 || (self.char_code == 0x202f && self.char_len == 3))
                 && lcs.nbsp != ScreenChar::EMPTY)

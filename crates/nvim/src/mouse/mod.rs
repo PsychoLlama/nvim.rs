@@ -180,7 +180,7 @@ impl Win {
     /// Whether screen column `col` is inside this window's `'statuscolumn'`,
     /// which sits on the right in a 'rightleft' window.
     fn in_statuscolumn(self, col: c_int) -> bool {
-        if self.wo_rl() != 0 {
+        if self.wo_rl() {
             col >= self.w_view_width() - self.col_off()
         } else {
             col < self.col_off()
@@ -471,7 +471,7 @@ fn find_longest_lnum(win: Win) -> LineNr {
 
 /// Make a horizontal scroll to `leftcol`.  Answers whether the cursor moved.
 fn do_mousescroll_horiz(win: Win, leftcol: ColNr) -> bool {
-    if win.wo_wrap() != 0 {
+    if win.wo_wrap() {
         return false; // no horizontal scrolling when wrapping
     }
     if win.w_leftcol() == leftcol {

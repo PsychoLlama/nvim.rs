@@ -140,8 +140,8 @@ pub(crate) fn did_set_paste(_args: &mut OptSet) -> Result<(), OptError> {
             buf.set_b_p_tw(0);
             buf.set_b_p_wm(0);
             buf.set_b_p_sts(0);
-            buf.set_b_p_ai(0);
-            buf.set_b_p_et(0);
+            buf.set_b_p_ai(false);
+            buf.set_b_p_et(false);
             buf.edit().b_p_vsts = None;
             buf.edit().b_p_vsts_array = None;
         }

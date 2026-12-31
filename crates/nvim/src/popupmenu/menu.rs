@@ -227,7 +227,7 @@ pub(crate) fn pum_show_popupmenu(menu: MenuId) {
     pum_compute_size();
     PUM_SCROLLBAR.set(0);
     PUM_HEIGHT.set(PUM_SIZE.get());
-    PUM_RL.set(Win::current().wo_rl() != 0);
+    PUM_RL.set(Win::current().wo_rl());
     pum_position_at_mouse(PUM_POPUP_MIN_WIDTH);
 
     PUM_SELECTED.set(-1);
@@ -281,7 +281,7 @@ pub fn pum_make_popup(path_name: &CStr, use_mouse_pos: c_int) {
         MOUSE_ROW.set(win.w_grid().row_offset + win.w_wrow());
         MOUSE_COL.set(
             win.w_grid().col_offset
-                + if win.wo_rl() != 0 {
+                + if win.wo_rl() {
                     win.w_view_width() - win.w_wcol() - 1
                 } else {
                     win.w_wcol()

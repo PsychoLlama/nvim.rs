@@ -153,9 +153,9 @@ impl Frame {
 pub(crate) fn did_set_arabic(args: &mut OptSet) -> Result<(), OptError> {
     let (keymap, local) = (OptVal::static_string(c"arabic"), OptionSetFlags::LOCAL);
     let win = Frame::read(args).win;
-    if win.wo_arab() == 0 {
-        if !p_tbidi() && win.wo_rl() != 0 {
-            win.set_wo_rl(0);
+    if !win.wo_arab() {
+        if !p_tbidi() && win.wo_rl() {
+            win.set_wo_rl(false);
             win.changed_window_setting();
         }
         // SAFETY: a live window's buffer is live.
@@ -168,8 +168,8 @@ pub(crate) fn did_set_arabic(args: &mut OptSet) -> Result<(), OptError> {
     if !p_tbidi() {
         // Right-to-left mode, and the shaping that is most of what
         // Arabic needs.
-        if win.wo_rl() == 0 {
-            win.set_wo_rl(1);
+        if !win.wo_rl() {
+            win.set_wo_rl(true);
             win.changed_window_setting();
         }
         if !p_arshape() {
@@ -196,7 +196,7 @@ pub(crate) fn did_set_autochdir(_args: &mut OptSet) -> Result<(), OptError> {
 /// 'binary': override four text options for as long as it is on.
 pub(crate) fn did_set_binary(args: &mut OptSet) -> Result<(), OptError> {
     let f = Frame::read(args);
-    let bin = f.buf.b_p_bin() != 0;
+    let bin = f.buf.b_p_bin();
     set_options_bin(f.old_boolean() == Some(true), bin, f.flags);
     redraw_titles();
     Ok(())
@@ -205,8 +205,8 @@ pub(crate) fn did_set_binary(args: &mut OptSet) -> Result<(), OptError> {
 /// 'buflisted': entering or leaving the buffer list is an event.
 pub(crate) fn did_set_buflisted(args: &mut OptSet) -> Result<(), OptError> {
     let f = Frame::read(args);
-    if f.old_boolean() != Some(f.buf.b_p_bl() != 0) {
-        let event = if f.buf.b_p_bl() != 0 {
+    if f.old_boolean() != Some(f.buf.b_p_bl()) {
+        let event = if f.buf.b_p_bl() {
             AutoEvent::BufAdd
         } else {
             AutoEvent::BufDelete
@@ -427,7 +427,7 @@ pub(crate) fn validate_previewwindow(args: &OptSet) -> Result<(), OptError> {
         win_find_tabpage(win.id())
     };
     let others = tab.map_or(false, |tab| {
-        windows_in_tab(tab).any(|wp| wp != win && wp.wo_pvw() != 0)
+        windows_in_tab(tab).any(|wp| wp != win && wp.wo_pvw())
     });
     if others {
         return Err((E_PREVIEW_WINDOW_EXISTS).into());
@@ -448,10 +448,10 @@ pub(crate) fn did_set_pumblend(_args: &mut OptSet) -> Result<(), OptError> {
 /// and setting it re-arms the "changing a readonly file" warning.
 pub(crate) fn did_set_readonly(args: &mut OptSet) -> Result<(), OptError> {
     let f = Frame::read(args);
-    if f.buf.b_p_ro() == 0 && !f.flags.has(OptionSetFlags::LOCAL) {
+    if !f.buf.b_p_ro() && !f.flags.has(OptionSetFlags::LOCAL) {
         READONLYMODE.set(false);
     }
-    if f.buf.b_p_ro() != 0 {
+    if f.buf.b_p_ro() {
         f.buf.set_b_did_warn(false);
     }
     redraw_titles();
@@ -470,7 +470,7 @@ pub(crate) fn did_set_scrollback(args: &mut OptSet) -> Result<(), OptError> {
 /// 'scrollbind': line the window up with the others straight away.
 pub(crate) fn did_set_scrollbind(args: &mut OptSet) -> Result<(), OptError> {
     let win = Frame::read(args).win;
-    if win.wo_scb() == 0 {
+    if !win.wo_scb() {
         return Ok(());
     }
     do_check_scrollbind(false);
@@ -502,7 +502,7 @@ pub(crate) fn did_set_showtabline(_args: &mut OptSet) -> Result<(), OptError> {
 /// 'smoothscroll': switching it off drops any partial-line scroll.
 pub(crate) fn did_set_smoothscroll(args: &mut OptSet) -> Result<(), OptError> {
     let win = Frame::read(args).win;
-    if win.wo_sms() == 0 {
+    if !win.wo_sms() {
         win.set_w_skipcol(ColNr::ZERO);
     }
     Ok(())
@@ -511,7 +511,7 @@ pub(crate) fn did_set_smoothscroll(args: &mut OptSet) -> Result<(), OptError> {
 /// 'spell': switching it on is what loads the word lists.
 pub(crate) fn did_set_spell(args: &mut OptSet) -> Result<(), OptError> {
     let win = Frame::read(args).win;
-    if win.wo_spell() != 0 {
+    if win.wo_spell() {
         return parse_spelllang(win);
     }
     Ok(())
@@ -520,7 +520,7 @@ pub(crate) fn did_set_spell(args: &mut OptSet) -> Result<(), OptError> {
 /// 'swapfile': open or close the buffer's swap file to match.
 pub(crate) fn did_set_swapfile(args: &mut OptSet) -> Result<(), OptError> {
     let buf = Frame::read(args).buf;
-    if buf.b_p_swf() != 0 && p_uc() != 0 {
+    if buf.b_p_swf() && p_uc() != 0 {
         ml_open_file(buf);
     } else {
         mf_close_file(buf, true);
@@ -556,7 +556,7 @@ pub(crate) fn did_set_titlelen(args: &mut OptSet) -> Result<(), OptError> {
 /// buffer it now applies to.
 pub(crate) fn did_set_undofile(args: &mut OptSet) -> Result<(), OptError> {
     let f = Frame::read(args);
-    if f.buf.b_p_udf() == 0 && !p_udf() {
+    if !f.buf.b_p_udf() && !p_udf() {
         return Ok(());
     }
     let mut hash: [uint8_t; 32] = [0; 32];
@@ -636,11 +636,11 @@ pub(crate) fn did_set_foldenable(args: &mut OptSet) -> Result<(), OptError> {
         return Ok(());
     }
     let enabled = win.wo_fen();
-    if f.old_boolean() == Some(enabled != 0) || !foldmethod_is_diff(win) || win.wo_scb() == 0 {
+    if f.old_boolean() == Some(enabled) || !foldmethod_is_diff(win) || !win.wo_scb() {
         return Ok(());
     }
     for wp in winlayer::windows() {
-        if wp != win && foldmethod_is_diff(wp) && wp.wo_scb() != 0 {
+        if wp != win && foldmethod_is_diff(wp) && wp.wo_scb() {
             wp.set_wo_fen(enabled);
             wp.changed_window_setting();
         }
@@ -697,7 +697,7 @@ pub(crate) fn did_set_winwidth(_args: &mut OptSet) -> Result<(), OptError> {
 /// within a line, an unwrapped one scrolls sideways.
 pub(crate) fn did_set_wrap(args: &mut OptSet) -> Result<(), OptError> {
     let win = Frame::read(args).win;
-    if win.wo_wrap() != 0 {
+    if win.wo_wrap() {
         win.set_w_leftcol(ColNr::ZERO);
     } else {
         win.set_w_skipcol(ColNr::ZERO);

@@ -235,7 +235,7 @@ pub extern "C" fn screen_resize(width: c_int, height: c_int) {
             ui_comp_set_screen_valid(true);
             repeat_message();
         } else {
-            if Win::current().wo_scb() != 0 {
+            if Win::current().wo_scb() {
                 do_check_scrollbind(true);
             }
             if STATE.get() & MODE_CMDLINE != 0 {

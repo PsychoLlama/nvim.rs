@@ -437,7 +437,7 @@ fn draw_custom(window: Option<Win>, draw_winbar: bool, draw_ruler: bool, ui_even
     // Temporarily reset 'cursorbind': a side effect from moving the cursor
     // away and back is not wanted.
     let crb_save = ewp.wo_crb();
-    ewp.set_wo_crb(0);
+    ewp.set_wo_crb(false);
     let job = StlJob {
         win: ewp,
         fmt: source.fmt,

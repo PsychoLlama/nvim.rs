@@ -63,7 +63,7 @@ impl Win {
 
     #[inline(always)]
     fn wraps(self) -> bool {
-        self.wo_wrap() != 0
+        self.wo_wrap()
     }
 
     #[inline(always)]

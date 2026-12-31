@@ -272,7 +272,7 @@ pub fn get_breakindent_win(window: Win, line: &[u8]) -> c_int {
         ts: buf.b_p_ts(),
         tick: buf.b_changedtick(),
         listopt: win.w_briopt_list(),
-        no_ts: win.wo_list() != 0 && win.read().w_p_lcs_chars.tab1 == ScreenChar::EMPTY,
+        no_ts: win.wo_list() && win.read().w_p_lcs_chars.tab1 == ScreenChar::EMPTY,
         dy_uhex: DY_FLAGS.get() & OPT_DY_FLAG_UHEX as c_uint,
     };
     let opt = Briopt {

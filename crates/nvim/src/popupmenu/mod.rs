@@ -267,7 +267,7 @@ fn pum_compute_anchor(cmd_startcol: c_int) -> PumAnchor {
     }
 
     // A preview window takes its space away from the menu.
-    if let Some(pvwin) = windows().find(|wp| wp.wo_pvw() != 0) {
+    if let Some(pvwin) = windows().find(|wp| wp.wo_pvw()) {
         if pvwin.w_winrow() < win.w_winrow() {
             above_row = pvwin.w_winrow() + pvwin.w_height();
         } else if pvwin.w_winrow() > win.w_winrow() + win.w_height() {
@@ -328,7 +328,7 @@ pub fn pum_display(
         PUM_EXTERNAL
             .set(ui_has(UI_POPUPMENU) || (STATE.get() & MODE_CMDLINE != 0 && ui_has(UI_WILDMENU)));
     }
-    PUM_RL.set(STATE.get() & MODE_CMDLINE == 0 && Win::current().wo_rl() != 0);
+    PUM_RL.set(STATE.get() & MODE_CMDLINE == 0 && Win::current().wo_rl());
     let border_width = pum_border_width();
 
     // Placing the menu can resize a window, which invalidates the

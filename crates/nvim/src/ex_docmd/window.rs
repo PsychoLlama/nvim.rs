@@ -207,8 +207,8 @@ fn vertical_flag(first: u8) -> c_int {
 /// `RESET_BINDING()`: a window that has just been given another file is not
 /// bound to the one it was split from.
 fn reset_binding(win: Win) {
-    win.set_wo_scb(0);
-    win.set_wo_crb(0);
+    win.set_wo_scb(false);
+    win.set_wo_crb(false);
 }
 
 /// `:sfind`/`:tabfind`: resolve the argument to a file name.

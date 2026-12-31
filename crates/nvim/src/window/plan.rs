@@ -177,8 +177,8 @@ fn window(win: Win) -> Window {
         separator_below: win.w_hsep_height(),
         status: win.w_status_height(),
         separator_right: win.w_vsep_width(),
-        fixed_width: win.wo_wfw() != 0,
-        fixed_height: win.wo_wfh() != 0,
+        fixed_width: win.wo_wfw(),
+        fixed_height: win.wo_wfh(),
     }
 }
 

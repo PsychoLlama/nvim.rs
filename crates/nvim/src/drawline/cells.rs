@@ -544,7 +544,7 @@ impl Cells {
             wlv_put_linebuf(window, wlv, wlv.col, false, self.bg_attr, vcols, false);
             // Pretend the window is finished, except that
             // 'cursorcolumn' still wants the rest of it.
-            wlv.row = if window.wo_cuc() != 0 {
+            wlv.row = if window.wo_cuc() {
                 window.w_cline_row() + window.w_cline_height()
             } else {
                 self.view_height

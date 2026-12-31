@@ -137,7 +137,7 @@ impl WinLineVars {
 /// Whether the `CursorLineSign`/`CursorLineFold` highlights apply to `lnum`:
 /// 'cursorline' alone decides, whatever 'cursorlineopt' says.
 pub fn use_cursor_line_highlight(window: Win, lnum: LineNr) -> bool {
-    window.wo_cul() != 0 && lnum == window.w_cursorline()
+    window.wo_cul() && lnum == window.w_cursorline()
 }
 
 /// The glyph for a fold-column cell that is inside a fold but is neither the
@@ -347,11 +347,11 @@ impl WinLineVars {
 /// from the relative numbers around it.
 #[inline]
 fn line_number_str(window: Win, lnum: LineNr, buf: &mut [u8; 32]) {
-    let (num, left) = if window.wo_nu() != 0 && window.wo_rnu() == 0 {
+    let (num, left) = if window.wo_nu() && !window.wo_rnu() {
         (lnum.get(), false)
     } else {
         let rel = get_cursor_rel_lnum(window, lnum).abs();
-        if rel == 0 && window.wo_nu() != 0 && window.wo_rnu() != 0 {
+        if rel == 0 && window.wo_nu() && window.wo_rnu() {
             (lnum.get(), true)
         } else {
             (rel, false)
@@ -377,7 +377,7 @@ impl WinLineVars {
     /// otherwise the highlight follows the number itself, not the column.
     fn use_cursor_line_nr(&self, window: Win) -> bool {
         let culopt = u32::from(window.w_p_culopt_flags());
-        window.wo_cul() != 0
+        window.wo_cul()
             && self.lnum == window.w_cursorline()
             && culopt & OPT_CULOPT_FLAG_NUMBER != 0
             && (self.row == self.startrow + self.filler_lines
@@ -422,9 +422,9 @@ impl WinLineVars {
         let hlf = if self.use_cursor_line_nr(window) {
             // TODO(vim): can CursorLine stand in when CursorLineNr is unset?
             HLF_CLN
-        } else if window.wo_rnu() != 0 && self.lnum < window.cursor().lnum() {
+        } else if window.wo_rnu() && self.lnum < window.cursor().lnum() {
             HLF_LNA
-        } else if window.wo_rnu() != 0 && self.lnum > window.cursor().lnum() {
+        } else if window.wo_rnu() && self.lnum > window.cursor().lnum() {
             HLF_LNB
         } else {
             HLF_N
@@ -437,7 +437,7 @@ impl WinLineVars {
     /// `'cpoptions'` contains "n".
     pub(crate) fn draw_lnum_col(&mut self, window: Win) {
         let has_cpo_n = cpo_has(CpoFlag::NUMCOL);
-        if window.wo_nu() == 0 && window.wo_rnu() == 0 {
+        if !window.wo_nu() && !window.wo_rnu() {
             return;
         }
         if self.row != self.startrow + self.filler_lines && has_cpo_n {
@@ -446,7 +446,7 @@ impl WinLineVars {
         // With "n" in 'cpoptions' there is no number column on a wrapped
         // line — but 'breakindent' assumes there is one anyway.
         if has_cpo_n
-            && window.wo_bri() == 0
+            && !window.wo_bri()
             && window.w_skipcol() > ColNr::ZERO
             && self.lnum == window.w_topline()
         {
@@ -466,7 +466,7 @@ impl WinLineVars {
 
         let width = number_width(window) + 1;
         let attr = self.line_number_attr(window);
-        let both = window.wo_nu() != 0 && window.wo_rnu() != 0;
+        let both = window.wo_nu() && window.wo_rnu();
         if !(first_row && (window.w_skipcol() == ColNr::ZERO || self.row > 0 || both)) {
             // A continuation row, or the first row of a line whose top is
             // scrolled off with 'smoothscroll': blank.
@@ -486,7 +486,7 @@ impl WinLineVars {
                 *c = b'-';
             }
         }
-        if window.wo_rl() != 0 {
+        if window.wo_rl() {
             // Mirror the number itself, between its padding and the space
             // after it.
             let is_white = |c: &u8| *c == b' ' || *c == b'\t';
@@ -624,7 +624,7 @@ impl WinLineVars {
                 // 'statuscolumn' was reset because the expression failed.
                 window.set_w_nrwidth_line_count(LineNr::ZERO);
                 window.set_w_nrwidth(
-                    ::core::ffi::c_int::from(window.wo_nu() != 0 || window.wo_rnu() != 0)
+                    ::core::ffi::c_int::from(window.wo_nu() || window.wo_rnu())
                         * number_width(window),
                 );
             } else {
@@ -694,8 +694,7 @@ impl WinLineVars {
     /// Indent a wrapped line's continuation row to match its first row.
     /// `gap_attr` is the highlight still active where the row wrapped.
     pub(crate) fn handle_breakindent(&mut self, window: Win, gap_attr: ::core::ffi::c_int) {
-        if window.wo_bri() != 0
-            && (self.row > self.startrow + self.filler_lines || self.need_showbreak)
+        if window.wo_bri() && (self.row > self.startrow + self.filler_lines || self.need_showbreak)
         {
             let attr = if self.diff_hlf != HLF_NONE {
                 hl_combine_attr(gap_attr, win_hl_attr(window, self.diff_hlf))
@@ -730,7 +729,7 @@ impl WinLineVars {
 
         if window.w_skipcol() > ColNr::ZERO
             && self.startrow == 0
-            && window.wo_wrap() != 0
+            && window.wo_wrap()
             && window.w_briopt_sbr()
         {
             self.need_showbreak = false;
@@ -773,7 +772,7 @@ impl WinLineVars {
 
         if window.w_skipcol() == ColNr::ZERO
             || self.startrow > 0
-            || window.wo_wrap() == 0
+            || !window.wo_wrap()
             || !window.w_briopt_sbr()
         {
             self.need_showbreak = false;

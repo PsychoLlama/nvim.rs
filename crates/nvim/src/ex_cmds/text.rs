@@ -189,7 +189,7 @@ fn emit_line(line: &[u8], need_clear: &mut bool) {
 pub fn ex_align(excmd: &mut ExArg) {
     let (mut cmdidx, line1, line2) = (excmd.cmdidx, excmd.line1, excmd.line2);
 
-    if Win::current().wo_rl() != 0 {
+    if Win::current().wo_rl() {
         // Switch left and right aligning.  Upstream rewrites the command
         // itself, and that outlives the call.
         cmdidx = match cmdidx {

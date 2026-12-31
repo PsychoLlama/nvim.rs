@@ -329,8 +329,8 @@ pub fn win_alloc_ctx_win(idx: usize) {
         .expect("the hidden context-switch window");
     set_ctx_window(idx, win);
     win.buffer().set_b_nwindows(win.buffer().b_nwindows() - 1);
-    win.set_wo_scb(0);
-    win.set_wo_crb(0);
+    win.set_wo_scb(false);
+    win.set_wo_crb(false);
 }
 
 pub(crate) fn win_alloc_firstwin(oldwin: Option<Win>) -> Result<(), Failed> {
@@ -354,8 +354,8 @@ pub(crate) fn win_alloc_firstwin(oldwin: Option<Win>) -> Result<(), Failed> {
         Some(oldwin) => {
             // Make the new window a copy of the old one.
             win_init(win, oldwin, 0);
-            win.set_wo_scb(0);
-            win.set_wo_crb(0);
+            win.set_wo_scb(false);
+            win.set_wo_crb(false);
         }
     }
     let frame = attach_frame(win);

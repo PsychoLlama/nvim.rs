@@ -227,7 +227,7 @@ impl Jump<'_> {
         // Don't split again below.
         POSTPONED_SPLIT.set(0);
         self.saved_win = Some(Win::current().id());
-        if Win::current().wo_pvw() == 0 {
+        if !Win::current().wo_pvw() {
             // Entering a reused window may change directory
             // (autocommands), so make the name absolute first.
             self.full_fname = Some(full_name_save(self.fname(), false));
@@ -265,8 +265,8 @@ impl Jump<'_> {
             return false;
         }
         // A fresh window does not inherit the scroll and cursor binding.
-        Win::current().set_wo_scb(0);
-        Win::current().set_wo_crb(0);
+        Win::current().set_wo_scb(false);
+        Win::current().set_wo_crb(false);
         true
     }
 

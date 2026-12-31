@@ -291,7 +291,7 @@ fn split_room_vertical(
 
     // Don't take columns for the new window from a 'winfixwidth' window: take
     // them from a window to the left or right instead, plus one separator.
-    if oldwin.wo_wfw() != 0 {
+    if oldwin.wo_wfw() {
         win_setwidth_win(oldwin.w_width() + new_size + 1, oldwin);
     }
 
@@ -369,7 +369,7 @@ fn split_room_horizontal(
 
     // Don't take lines for the new window from a 'winfixheight' window.
     let mut did_set_fraction = false;
-    if oldwin.wo_wfh() != 0 {
+    if oldwin.wo_wfh() {
         // Set `w_fraction` now so the cursor keeps the same relative vertical
         // position, using the old height.
         save_fraction(*oldwin);

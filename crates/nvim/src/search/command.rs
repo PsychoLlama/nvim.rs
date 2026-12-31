@@ -335,8 +335,7 @@ fn echo_search_cmd(dirc: c_int, searchstr: &[u8], options: c_int) -> Option<(Ech
             echo = truncated.as_bytes_with_nul().to_vec();
         }
 
-        if Win::current().wo_rl() != 0
-            && Win::current().read().w_onebuf_opt.wo_rlc.first_byte() == b's'
+        if Win::current().wo_rl() && Win::current().read().w_onebuf_opt.wo_rlc.first_byte() == b's'
         {
             let mut reversed = reverse_echo(cstr::until_nul(&echo));
             reversed.push(b'\0');
@@ -821,7 +820,7 @@ fn search_leg(
 /// `'matchpairs'` is `"x:y,x:y"`: the opening character of each pair
 /// blinks in left-to-right mode and the closing one in right-to-left.
 fn mps_shows_match(c: c_int) -> bool {
-    let rightleft = (Win::current().wo_rl() != 0) ^ p_ri();
+    let rightleft = (Win::current().wo_rl()) ^ p_ri();
     let buf = Buf::current();
     let held = buf.read();
     let mps = held.b_p_mps.bytes();
@@ -863,7 +862,7 @@ pub fn showmatch(c: c_int) {
         return;
     }
 
-    if Win::current().wo_wrap() == 0 {
+    if !Win::current().wo_wrap() {
         let vcol = getvcol(Win::current(), &mut lpos).1;
         if !(vcol >= Win::current().w_leftcol()
             && vcol < Win::current().w_leftcol() + Win::current().w_view_width())

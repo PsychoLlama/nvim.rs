@@ -145,7 +145,7 @@ fn find_grid_win(pos: &mut MousePos) -> Option<Win> {
 ///
 /// Answers the line, and whether the position is below the last one.
 pub(crate) fn comp_pos(win: Win, row: &mut c_int, col: &mut c_int) -> (LineNr, bool) {
-    let mut screen_col = if win.wo_rl() != 0 {
+    let mut screen_col = if win.wo_rl() {
         win.w_view_width() - 1 - *col
     } else {
         *col
@@ -242,7 +242,7 @@ pub(crate) fn comp_pos(win: Win, row: &mut c_int, col: &mut c_int) -> (LineNr, b
         }
     }
 
-    if win.wo_wrap() == 0 {
+    if !win.wo_wrap() {
         screen_col += win.w_leftcol().get();
     }
 

@@ -352,14 +352,14 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
 
     // set window height to desired minimal value
     let cur = Win::current();
-    if OptInt::from(cur.w_height()) < p_wh() && cur.wo_wfh() == 0 && !cur.w_floating() {
+    if OptInt::from(cur.w_height()) < p_wh() && !cur.wo_wfh() && !cur.w_floating() {
         win_setheight_win(number_as_int(p_wh()), cur);
     } else if cur.w_height() == 0 {
         win_setheight_win(1, cur);
     }
     // set window width to desired minimal value
     let cur = Win::current();
-    if OptInt::from(cur.w_width()) < p_wiw() && cur.wo_wfw() == 0 && !cur.w_floating() {
+    if OptInt::from(cur.w_width()) < p_wiw() && !cur.wo_wfw() && !cur.w_floating() {
         win_setwidth_win(number_as_int(p_wiw()), cur);
     }
 

@@ -102,12 +102,12 @@ pub fn fold_open_cursor() {
 /// Set new foldlevel for current window.
 pub fn new_fold_level() {
     new_fold_level_win(Win::current());
-    if !(foldmethod_is_diff(Win::current()) && Win::current().wo_scb() != 0) {
+    if !(foldmethod_is_diff(Win::current()) && Win::current().wo_scb()) {
         return;
     }
     // 'scrollbind' in a diff: the other diffed windows follow.
     for win in windows_in_tab(TabPage::current()) {
-        if !win.is_current() && foldmethod_is_diff(win) && win.wo_scb() != 0 {
+        if !win.is_current() && foldmethod_is_diff(win) && win.wo_scb() {
             win.set_wo_fdl(Win::current().wo_fdl());
             new_fold_level_win(win);
         }
@@ -253,10 +253,10 @@ fn set_fold_repeat(pos: Pos, count: c_int, opening: bool) {
 /// `recurse` — true when closing/opening recursive
 ///
 fn set_manual_fold(pos: Pos, opening: bool, recurse: bool) -> Changed {
-    if foldmethod_is_diff(Win::current()) && Win::current().wo_scb() != 0 {
+    if foldmethod_is_diff(Win::current()) && Win::current().wo_scb() {
         // 'scrollbind' in a diff: the matching fold in the other windows.
         for win in windows_in_tab(TabPage::current()) {
-            if win.is_current() || !foldmethod_is_diff(win) || win.wo_scb() == 0 {
+            if win.is_current() || !foldmethod_is_diff(win) || !win.wo_scb() {
                 continue;
             }
             let dlnum = diff_lnum_win(Win::current().cursor().lnum(), win);

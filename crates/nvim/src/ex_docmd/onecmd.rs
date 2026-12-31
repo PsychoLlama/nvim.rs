@@ -678,7 +678,7 @@ fn refuses_here(excmd: &ExArg) -> Result<(), CmdError> {
         return refuse(E_SANDBOX);
     }
     // `:put` is allowed in a terminal buffer, which is not 'modifiable'.
-    if Buf::current().b_p_ma() == 0
+    if !Buf::current().b_p_ma()
         && excmd.argt.has(ExArgt::MODIFY)
         && !(Buf::current().terminal().is_some()
             && (excmd.cmdidx == CmdIdx::put || excmd.cmdidx == CmdIdx::iput))

@@ -465,7 +465,7 @@ struct IndentPlan {
 /// `oldline` is the current line; reading past its end reads its NUL.
 fn plan_indent(size: c_int, flags: c_int, oldline: &[u8]) -> IndentPlan {
     let buf = Buf::current();
-    let preserve = flags & SIN_INSERT == 0 && buf.b_p_pi() != 0;
+    let preserve = flags & SIN_INSERT == 0 && buf.b_p_pi();
     let pad = |col: c_int| buf.tab_padding(ColNr::new(col));
     let at = |i: usize| c_int::from(byte_at(oldline, i));
     let mut plan = IndentPlan {
@@ -477,7 +477,7 @@ fn plan_indent(size: c_int, flags: c_int, oldline: &[u8]) -> IndentPlan {
     };
     let mut todo = size;
 
-    if buf.b_p_et() == 0 || preserve {
+    if !buf.b_p_et() || preserve {
         let mut ind_col = 0;
         if preserve {
             // Reuse as much of the existing indent's structure as fits.
@@ -503,7 +503,7 @@ fn plan_indent(size: c_int, flags: c_int, oldline: &[u8]) -> IndentPlan {
             ind_col = plan.ind_done;
             // The initial run of characters to copy when the indent is
             // preserved under 'expandtab'.
-            if buf.b_p_et() != 0 {
+            if buf.b_p_et() {
                 plan.orig_char_len = plan.ind_len;
             }
             // Fill to the next tabstop with a tab, if possible.
@@ -637,8 +637,8 @@ fn reindent_line(size: c_int, flags: c_int, oldline: &[u8]) -> Option<Reindented
     }
 
     // Put the characters in the new line; without 'expandtab', use tabs.
-    if buf.b_p_et() == 0 {
-        if flags & SIN_INSERT == 0 && buf.b_p_pi() != 0 {
+    if !buf.b_p_et() {
+        if flags & SIN_INSERT == 0 && buf.b_p_pi() {
             // Reuse as much of the existing indent's structure as fits.
             p = 0;
             ind_done = 0;

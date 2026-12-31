@@ -23,14 +23,14 @@ impl Cells {
     /// Show the `'listchars'` "precedes" character in column zero of a row
     /// that starts part-way into the line.
     pub(super) fn draw_precedes(&mut self, wlv: &mut WinLineVars, window: Win) {
-        let scrolled = if window.wo_wrap() != 0 {
+        let scrolled = if window.wo_wrap() {
             let skipcol = window.w_skipcol();
             skipcol > ColNr::ZERO && wlv.row == 0
         } else {
             window.w_leftcol() > ColNr::ZERO
         };
         if self.lcs_prec_todo == ScreenChar::EMPTY
-            || window.wo_list() == 0
+            || !window.wo_list()
             || !scrolled
             || wlv.filler_todo > 0
             || wlv.skip_cells > 0
@@ -136,7 +136,7 @@ impl Cells {
             && wlv.col < self.view_width
             && (self.has_foldtext
                 || (self.byte() == b'\0'
-                    && (window.wo_list() == 0
+                    && (!window.wo_list()
                         || !self.lcs_eol_todo
                         || self.lcs_eol == ScreenChar::EMPTY)))
         {
@@ -203,7 +203,7 @@ impl Cells {
     /// that ends the line, or something that shows as `^X` or `<xx>`.
     pub(super) fn unprintable(&mut self, wlv: &mut WinLineVars, window: Win) {
         if self.char_code == ::core::ffi::c_int::from(TAB)
-            && (window.wo_list() == 0 || window.lcs_tab1() != ScreenChar::EMPTY)
+            && (!window.wo_list() || window.lcs_tab1() != ScreenChar::EMPTY)
         {
             self.tab(wlv, window);
         } else if self.cell_char == ScreenChar::EMPTY && self.wants_eol_cell(wlv, window) {
@@ -230,7 +230,7 @@ impl Cells {
     pub(super) fn tab(&mut self, wlv: &mut WinLineVars, window: Win) {
         let lcs = &window.read().w_p_lcs_chars;
         let (mut lcs_tab1, mut lcs_tab2, mut lcs_tab3) = (lcs.tab1, lcs.tab2, lcs.tab3);
-        if window.wo_list() != 0
+        if window.wo_list()
             && lcs.leadtab1 != ScreenChar::EMPTY
             && self.byte_col() < self.leadcol.get()
         {
@@ -243,7 +243,7 @@ impl Cells {
         // row is sized before the row's 'showbreak'/'breakindent' (see
         // `charsize_regular`).
         let mut vcol_adjusted = wlv.vcol.get();
-        if vcol_adjusted == self.lc.prefix_vcol + self.lc.prefix_width && window.wo_wrap() != 0 {
+        if vcol_adjusted == self.lc.prefix_vcol + self.lc.prefix_width && window.wo_wrap() {
             vcol_adjusted = self.lc.prefix_vcol;
         }
         if self.lc.tab_vcol >= 0 {
@@ -258,7 +258,7 @@ impl Cells {
         // What concealing swallowed before the Tab, which it makes up for.
         let concealed = wlv.vcol_off_co + wlv.extconceal_off;
 
-        if window.wo_lbr() == 0 || window.wo_list() == 0 {
+        if !window.wo_lbr() || !window.wo_list() {
             wlv.extra_todo = tab_len;
         } else {
             let saved_nextra = wlv.extra_todo;
@@ -329,21 +329,21 @@ impl Cells {
             // Put back what the line below needs to get the Tab's own
             // highlight right.
             if wlv.extra_todo == (tab_len + vc_saved)
-                && window.wo_list() != 0
+                && window.wo_list()
                 && window.read().w_p_lcs_chars.tab1 != ScreenChar::EMPTY
             {
                 tab_len += vc_saved;
             }
         }
 
-        if window.wo_list() != 0 {
+        if window.wo_list() {
             self.cell_char = if wlv.extra_todo == 0 && lcs_tab3 != ScreenChar::EMPTY {
                 lcs_tab3
             } else {
                 lcs_tab1
             };
             self.compose_wide = false;
-            if window.wo_lbr() != 0 && wlv.extra.byte() != b'\0' {
+            if window.wo_lbr() && wlv.extra.byte() != b'\0' {
                 // Using the run's text from above.
                 wlv.extra_fill = ScreenChar::EMPTY;
             } else {
@@ -370,7 +370,7 @@ impl Cells {
         if wlv.extra_todo == 0 {
             wlv.extra_todo = u8::try_from(self.char_code).map_or(0, byte2cells) - 1;
         }
-        if DY_FLAGS.get() & OPT_DY_FLAG_UHEX != 0 && window.wo_rl() != 0 {
+        if DY_FLAGS.get() & OPT_DY_FLAG_UHEX != 0 && window.wo_rl() {
             // Reverse "<12>".
             text.reverse();
         }
@@ -380,7 +380,7 @@ impl Cells {
         let first = text.first().copied().unwrap_or(0);
         self.char_code = ::core::ffi::c_int::from(first);
         let tail = text.get(1..).unwrap_or_default();
-        if window.wo_lbr() != 0 {
+        if window.wo_lbr() {
             // With 'linebreak' the escape has to be padded out to the
             // width the character would have had -- or cut to it, as
             // upstream's terminator cuts it.
@@ -404,7 +404,7 @@ impl Cells {
     /// Either because `'list'` asks for one, or because a Visual or
     /// `'incsearch'` range includes the break and needs somewhere to show it.
     pub(super) fn wants_eol_cell(&self, wlv: &WinLineVars, window: Win) -> bool {
-        (window.wo_list() != 0
+        (window.wo_list()
             || (wlv.inverted.reaches_eol(wlv.vcol)
                 && !visual_mode().is_block()
                 && wlv.col < self.view_width))
@@ -427,12 +427,12 @@ impl Cells {
             }
             wlv.extra_todo = 0;
         }
-        self.cell_char =
-            if window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY {
-                window.lcs_eol()
-            } else {
-                ScreenChar::ascii(b' ')
-            };
+        self.cell_char = if window.wo_list() && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY
+        {
+            window.lcs_eol()
+        } else {
+            ScreenChar::ascii(b' ')
+        };
         self.compose_wide = false;
         self.lcs_eol_todo = false;
         // Put the pointer back at the NUL.

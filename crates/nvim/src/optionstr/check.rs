@@ -208,7 +208,7 @@ pub(crate) fn check_signcolumn(
                 return Some(None);
             };
             // 'number' only wins when the window is actually showing numbers.
-            let numbered = w.wo_nu() != 0 || w.wo_rnu() != 0;
+            let numbered = w.wo_nu() || w.wo_rnu();
             return Some(Some(match val {
                 [b'n', b'o', ..] => (SCL_NO, SCL_NO),
                 [b'n', b'u', ..] if numbered => (SCL_NUM, SCL_NUM),

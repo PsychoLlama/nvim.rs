@@ -70,7 +70,7 @@ fn ui_ext_tabline_update() {
     }
 
     // Unlisted buffers are left out of the event.
-    let listed = || buffers().filter(|buf| buf.b_p_bl() != 0);
+    let listed = || buffers().filter(|buf| buf.b_p_bl());
     let mut bufs = Vec::with_capacity(listed().count());
     for buf in listed() {
         let mut info = DictBuilder::with_capacity(2);

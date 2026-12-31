@@ -283,8 +283,7 @@ impl Win {
 /// Whether a virtual line with `overflow` wraps in `window`.
 #[inline]
 pub(crate) fn decor_virt_line_wrap(window: Win, overflow: VirtLineOverflow) -> bool {
-    overflow == VirtLineOverflow::Wrap
-        || (overflow == VirtLineOverflow::Auto && window.wo_wrap() != 0)
+    overflow == VirtLineOverflow::Wrap || (overflow == VirtLineOverflow::Auto && window.wo_wrap())
 }
 
 /// Rows the virtual line `vl` occupies in `window`. With `target_row`, also

@@ -496,8 +496,8 @@ fn do_buffer_ext(
 
     if action == DOBUF_SPLIT {
         let win = Win::current(); // reset 'scrollbind' and 'cursorbind'
-        win.set_wo_scb(0);
-        win.set_wo_crb(0);
+        win.set_wo_scb(false);
+        win.set_wo_crb(false);
     }
 
     if aborting() {
@@ -597,7 +597,7 @@ fn step_to_listed(buffer: Buf, dir: c_int, count: c_int, flags: c_int, unload: b
             && !(if help_only {
                 buffer.b_help()
             } else {
-                buffer.b_p_bl() != 0
+                buffer.b_p_bl()
             })
     {
         if bp.is_none() {
@@ -617,7 +617,7 @@ fn step_to_listed(buffer: Buf, dir: c_int, count: c_int, flags: c_int, unload: b
         let counts = if help_only {
             buffer.b_help()
         } else {
-            buffer.b_p_bl() != 0 && (!skip_help || !buffer.b_help())
+            buffer.b_p_bl() && (!skip_help || !buffer.b_help())
         };
         if unload || counts {
             count -= 1;
@@ -659,7 +659,7 @@ fn unload_buffer(
 
     // When unloading or deleting a buffer that's already unloaded and
     // unlisted: fail silently.
-    if action != DOBUF_WIPE && !buffer.ml().is_open() && buffer.b_p_bl() == 0 {
+    if action != DOBUF_WIPE && !buffer.ml().is_open() && !buffer.b_p_bl() {
         return Unloaded::Done(Err(Failed));
     }
 
@@ -676,7 +676,7 @@ fn unload_buffer(
 
     // If deleting the last (listed) buffer, make it empty.
     // The last (listed) buffer cannot be unloaded.
-    if !buffers().any(|b| b.b_p_bl() != 0 && b != buffer) && buffer.raw() == Buf::current_raw() {
+    if !buffers().any(|b| b.b_p_bl() && b != buffer) && buffer.raw() == Buf::current_raw() {
         let forceit = flags & DOBUF_FORCEIT;
         return Unloaded::Done(empty_curbuf(true, forceit, action));
     }
@@ -810,7 +810,7 @@ fn pick_replacement(buf_fnum: c_int, update_jumplist: &mut bool) -> Option<Buf> 
     if buf.is_none() {
         // No loaded buffer, find listed one
         buf = buffers().find(|b| {
-            b.b_p_bl() != 0
+            b.b_p_bl()
                 && b.raw() != Buf::current_raw()
                 && !is_quickfix(*b)
                 && b.b_locked_split() == 0
@@ -857,7 +857,7 @@ fn walk_jumplist(unloaded: &mut Option<Buf>, update_jumplist: &mut bool) -> Opti
             // Skip current and unlisted bufs.  Also skip a quickfix or closing
             // buffer, it might be deleted soon.
             if b.raw() == Buf::current_raw()
-                || b.b_p_bl() == 0
+                || !b.b_p_bl()
                 || is_quickfix(b)
                 || b.b_locked_split() != 0
             {
@@ -907,11 +907,7 @@ fn walk_neighbours(unloaded: &mut Option<Buf>) -> Option<Buf> {
             continue;
         };
         // in non-help buffer, try to skip help buffers, and vv
-        if b.b_help() == cur.b_help()
-            && b.b_p_bl() != 0
-            && !is_quickfix(b)
-            && b.b_locked_split() == 0
-        {
+        if b.b_help() == cur.b_help() && b.b_p_bl() && !is_quickfix(b) && b.b_locked_split() == 0 {
             if b.ml().is_open() {
                 return Some(b); // found loaded buffer
             }

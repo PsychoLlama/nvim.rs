@@ -124,8 +124,8 @@ fn create_buf(listed: Boolean, scratch: Boolean) -> BufferHandle {
         let nofile = OptVal::static_string(c"nofile");
         set_option_direct_for(OPT_BUFTYPE, nofile, local, 0, OptionTarget::Buf(b));
         debug_assert!(b.swap_file_closed(), "the swap file is closed");
-        b.set_b_p_swf(0);
-        b.set_b_p_ml(0);
+        b.set_b_p_swf(false);
+        b.set_b_p_ml(false);
     }
     unblock_autocmds();
     let bufref = BufRef::of_opt(Some(b));

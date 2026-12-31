@@ -505,7 +505,7 @@ pub(crate) fn put_cell(
 /// The `'listchars'` "extends" character for `window`, or NUL if it should not be
 /// used.
 pub(crate) fn get_lcs_ext(window: Win) -> ScreenChar {
-    if window.wo_wrap() != 0 {
+    if window.wo_wrap() {
         // With 'wrap' a line never continues past the right of the screen.
         return ScreenChar::EMPTY;
     }
@@ -513,7 +513,7 @@ pub(crate) fn get_lcs_ext(window: Win) -> ScreenChar {
         // 'nowrap' set from a modeline: forcibly use '>'.
         return ScreenChar::ascii(b'>');
     }
-    if window.wo_list() != 0 {
+    if window.wo_list() {
         window.lcs_ext()
     } else {
         ScreenChar::EMPTY
@@ -526,7 +526,7 @@ pub(crate) fn get_lcs_ext(window: Win) -> ScreenChar {
 /// `color_col` is [`WinLineVars::color_col`]: the `'colorcolumn'` entries
 /// from it on count, none when it is [`NO_COLOR_COL`].
 pub(crate) fn get_rightmost_vcol(window: Win, color_col: usize) -> ::core::ffi::c_int {
-    let mut ret = if window.wo_cuc() != 0 {
+    let mut ret = if window.wo_cuc() {
         window.w_virtcol()
     } else {
         ColNr::ZERO

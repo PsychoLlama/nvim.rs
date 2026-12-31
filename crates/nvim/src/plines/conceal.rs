@@ -58,7 +58,7 @@ pub(crate) fn line_has_extconceal(window: Win, lnum: LineNr) -> bool {
 /// Whether extmark-conceal, including marks an `_on_conceal` provider adds on
 /// demand, may change the layout of `window`.
 pub(crate) fn has_extconceal(window: Win) -> bool {
-    window.wo_wrap() != 0
+    window.wo_wrap()
         && window.wo_cole() > 0
         && (window.buffer().meta_total(MT_META_CONCEAL) != 0
             || window.buffer().read().b_conceal_providers > 0)
@@ -217,7 +217,7 @@ pub(crate) fn linetabsize_disp(window: Win, lnum: LineNr) -> c_int {
 
 /// Like [`linetabsize_disp`], but counts the 'listchars' "eol".
 pub(crate) fn linetabsize_disp_eol(window: Win, lnum: LineNr) -> c_int {
-    let eol = window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY;
+    let eol = window.wo_list() && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY;
     linetabsize_disp(window, lnum) + c_int::from(eol)
 }
 

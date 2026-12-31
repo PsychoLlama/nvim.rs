@@ -60,7 +60,7 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     let op_origin = op.start();
 
     if (!FINISH_OP.get() && !visual_active()) || op.op_type() == OpType::Nop {
-        restore_lbr(lbr_saved != 0);
+        restore_lbr(lbr_saved);
         return;
     }
 
@@ -131,10 +131,8 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
 
     // Force a redraw for an empty Visual region, an unmodifiable buffer,
     // or a fold: none of those will redraw by themselves.
-    if op.is_visual()
-        && (op.empty() || Buf::current().b_p_ma() == 0 || op.op_type() == OpType::Fold)
-    {
-        restore_lbr(lbr_saved != 0);
+    if op.is_visual() && (op.empty() || !Buf::current().b_p_ma() || op.op_type() == OpType::Fold) {
+        restore_lbr(lbr_saved);
         redraw_curbuf_later(UPD_INVERTED);
     }
 
@@ -167,7 +165,7 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     clear_op(op);
     MOTION_FORCE.set(Key::NUL);
 
-    restore_lbr(lbr_saved != 0);
+    restore_lbr(lbr_saved);
 }
 
 /// `v`, `V` or CTRL-V typed between the operator and its motion.
@@ -328,7 +326,7 @@ fn save_visual_resel(op: Op) {
 /// Visual goes off *now* rather than after the operator so that the screen
 /// update does not show inverted text. `OpType::Yank`, `OpType::Colon`, `OpType::Function`
 /// and `OpType::Filter` do not redraw by themselves, so they get one here.
-fn finish_visual_region(op: Op, include_line_break: bool, gui_yank: bool, lbr_saved: c_int) {
+fn finish_visual_region(op: Op, include_line_break: bool, gui_yank: bool, lbr_saved: bool) {
     // `inclusive` defaults to true; an end on a NUL (an empty line) makes
     // it false, which is what makes `d}P` and `v}dP` behave the same.
     if op.motion_force().is_nul() || op.motion_type() == MotionType::LineWise {
@@ -377,7 +375,7 @@ fn finish_visual_region(op: Op, include_line_break: bool, gui_yank: bool, lbr_sa
             || op.op_type() == OpType::Filter)
             && op.motion_force().is_nul()
         {
-            restore_lbr(lbr_saved != 0);
+            restore_lbr(lbr_saved);
             redraw_curbuf_later(UPD_INVERTED);
         }
     }
@@ -428,7 +426,7 @@ fn run_operator(
     op: Op,
     empty_region_error: bool,
     gui_yank: bool,
-    lbr_saved: c_int,
+    lbr_saved: bool,
     op_origin: Pos,
 ) {
     /// Refuse an empty region: beep and drop the half-recorded `.`.
@@ -483,7 +481,7 @@ fn run_operator(
                     refuse();
                 }
             } else {
-                restore_lbr(lbr_saved != 0);
+                restore_lbr(lbr_saved);
                 // `zy` yanks without the trailing white space.
                 op.edit().excl_tr_ws = cmd_arg.cmdchar.is('z');
                 if op.read().restore_cursor {
@@ -550,7 +548,7 @@ fn run_operator(
         }
 
         OpType::Function => {
-            restore_lbr(lbr_saved != 0);
+            restore_lbr(lbr_saved);
             // A copy: the function is user code.
             let arg = OpArg::clone(&op.read());
             op_function(&arg);
@@ -570,7 +568,7 @@ fn run_operator(
             if empty_region_error {
                 refuse();
             } else {
-                restore_lbr(lbr_saved != 0);
+                restore_lbr(lbr_saved);
                 let _ = op.on_copy(|arg| op_replace(arg, cmd_arg.nchar));
             }
         }
@@ -581,7 +579,7 @@ fn run_operator(
         }
         OpType::Mcursor => {
             // 'linebreak' back, so the steps move like typed motions (`gj`).
-            restore_lbr(lbr_saved != 0);
+            restore_lbr(lbr_saved);
             // A copy: the steps run Normal-mode commands.
             let arg = OpArg::clone(&op.read());
             mc_zq(&arg, cmd_arg, op_origin);
@@ -610,7 +608,7 @@ fn run_operator(
                 // region or the cursor line is meant, and this dispatcher
                 // has already switched it off.
                 set_visual_active(true);
-                restore_lbr(lbr_saved != 0);
+                restore_lbr(lbr_saved);
                 let (count, g) = (LineNr::new(cmd_arg.count1), cmd_arg.arg != 0);
                 op.on_copy(|arg| op_addsub(arg, count.get(), g));
                 set_visual_active(false);
@@ -633,7 +631,7 @@ fn indent_or_colon(op: Op) {
         op_colon(&arg);
         return;
     }
-    if Buf::current().b_p_lisp() != 0 {
+    if Buf::current().b_p_lisp() {
         let indent = if use_indentexpr_for_lisp() {
             Indenter::Expr
         } else {
@@ -653,7 +651,7 @@ fn indent_or_colon(op: Op) {
 }
 
 /// The `c` arm: run `op_change`, which enters Insert mode.
-fn run_change(cmd_arg: &mut CmdArg, op: Op, lbr_saved: c_int) {
+fn run_change(cmd_arg: &mut CmdArg, op: Op, lbr_saved: bool) {
     // A new edit command, not a restart. Remembering that is what makes
     // `i_CTRL-O` work with a mapping for Visual mode -- but only when the
     // key was not typed.
@@ -665,7 +663,7 @@ fn run_change(cmd_arg: &mut CmdArg, op: Op, lbr_saved: c_int) {
     RESTART_EDIT.set(Key::NUL);
 
     // The user is about to edit: 'linebreak' has to look as it did.
-    restore_lbr(lbr_saved != 0);
+    restore_lbr(lbr_saved);
     // Trigger TextChangedI.
     Buf::current().set_b_last_changedtick_i(Buf::current().b_changedtick());
 
@@ -717,11 +715,11 @@ fn op_ins_visual(op: &OpArg, cmd_arg: &CmdArg) -> VisualIns {
 }
 
 /// The `I`/`A` arm: run `op_insert`, which enters Insert mode.
-fn run_block_insert(cmd_arg: &mut CmdArg, op: Op, lbr_saved: c_int) {
+fn run_block_insert(cmd_arg: &mut CmdArg, op: Op, lbr_saved: bool) {
     let restart_edit_save = RESTART_EDIT.get();
     RESTART_EDIT.set(Key::NUL);
 
-    restore_lbr(lbr_saved != 0);
+    restore_lbr(lbr_saved);
     Buf::current().set_b_last_changedtick_i(Buf::current().b_changedtick());
 
     let (vis, vblock) = {

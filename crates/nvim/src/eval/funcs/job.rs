@@ -481,7 +481,7 @@ pub fn f_jobstart(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
             text_locked_msg();
             return;
         }
-        if Buf::current().b_changed() != 0 {
+        if Buf::current().b_changed() {
             let msg = c"jobstart(...,{term=true}) requires unmodified buffer";
             emsg(gettext(msg));
             return;
@@ -553,7 +553,7 @@ pub fn f_jobstart(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 fn attach_terminal(id: uint64_t, cwd: &CStr, cmd: &CStr) {
     let pid = with_job(id, |job| job.proc().pid).unwrap_or(0);
     let buf = Buf::current();
-    buf.set_b_p_swf(0);
+    buf.set_b_p_swf(false);
     if !buf.ml().is_open() && ml_open(buf).is_err() {
         with_job(id, JobProc::stop);
         channel_decref(id);

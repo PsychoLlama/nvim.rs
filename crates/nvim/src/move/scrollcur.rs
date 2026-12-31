@@ -203,7 +203,7 @@ impl Win {
         let old_valid = self.w_valid();
         let old_empty_rows = self.w_empty_rows();
         let cursor_lnum = self.cursor().lnum();
-        let do_sms = self.wo_wrap() != 0 && self.wo_sms() != 0;
+        let do_sms = self.wo_wrap() && self.wo_sms();
 
         if set_topbot {
             self.fill_from_bottom(cursor_lnum, do_sms);
@@ -450,7 +450,7 @@ impl Win {
         let mut topline = loff.lnum;
         let mut skipcol: ColNr = ColNr::ZERO;
 
-        let do_sms = self.wo_wrap() != 0 && self.wo_sms() != 0;
+        let do_sms = self.wo_wrap() && self.wo_sms();
         // Only read under `do_sms`, which is also the only arm that sets it.
         let mut want_height = 0;
         if do_sms {
@@ -772,12 +772,12 @@ pub(super) fn scroll_with_sms(
     let prev_topline = win.w_topline();
     let prev_topfill = win.w_topfill();
 
-    win.set_wo_sms(1);
+    win.set_wo_sms(true);
     scroll_redraw_cur(win, dir == FORWARD, count);
 
     // Not actually smoothscrolling, but we ended up with a partly visible
     // line. Keep scrolling until `w_skipcol` is zero again.
-    if prev_sms == 0 && win.w_skipcol() > ColNr::ZERO {
+    if !prev_sms && win.w_skipcol() > ColNr::ZERO {
         // Reverse the scroll direction when `w_topline` already changed. One
         // line extra scrolling backward, so that consuming `w_skipcol` is
         // symmetric.

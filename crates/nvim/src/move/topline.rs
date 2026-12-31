@@ -161,7 +161,7 @@ fn update_topline_win(win: Win) {
         win.redraw_later(UPD_VALID);
 
         // Without 'smoothscroll' there is nothing for `w_skipcol` to mean.
-        if win.wo_sms() == 0 {
+        if !win.wo_sms() {
             win.reset_skipcol();
         } else if win.w_skipcol() != ColNr::ZERO {
             win.redraw_later(UPD_SOME_VALID);

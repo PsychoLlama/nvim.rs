@@ -128,9 +128,8 @@ impl Buf {
             drop(line);
             // Finished a line, add a NL, unless this line should not have one.
             if lnum != end
-                || self.b_p_bin() == 0 && self.b_p_fixeol() != 0
-                || lnum != self.b_no_eol_lnum()
-                    && (lnum != self.line_count() || self.b_p_eol() != 0)
+                || !self.b_p_bin() && self.b_p_fixeol()
+                || lnum != self.b_no_eol_lnum() && (lnum != self.line_count() || self.b_p_eol())
             {
                 out.push(b'\n');
             }
@@ -262,7 +261,7 @@ pub fn open_buffer(
         && !buf.read().name.full().is_none()
         && buf.b_flags().has(BufFlags::NEVERLOADED)
     {
-        buf.set_b_p_ro(1);
+        buf.set_b_p_ro(true);
     }
 
     if ml_open(buf).is_err() {
@@ -298,7 +297,7 @@ pub fn open_buffer(
             read_fifo = true;
         }
         if read_fifo {
-            buf.set_b_p_bin(1);
+            buf.set_b_p_bin(true);
         }
         let fifo = ReadFlags::FIFO.when(read_fifo);
         let ((ffname, fname), last) = (names_of(buf), MAXLNUM);
@@ -331,7 +330,7 @@ pub fn open_buffer(
         // First read the text in binary mode into the buffer.  Then read from
         // that same buffer and append at the end.  This makes it possible to
         // retry when 'fileformat' or 'fileencoding' was guessed wrong.
-        buf.set_b_p_bin(1);
+        buf.set_b_p_bin(true);
         let read = flags | ReadFlags::NEW | ReadFlags::STDIN;
         retval = read_file(
             None,

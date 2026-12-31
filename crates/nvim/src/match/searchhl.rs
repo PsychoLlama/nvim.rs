@@ -207,7 +207,7 @@ impl Win {
 
         // Under `'list'` the eol character is drawn from `'listchars'`, so
         // the match must not colour past the last real character.
-        if self.wo_list() != 0 && !lcs_eol_todo && char_len_here() == 0 {
+        if self.wo_list() && !lcs_eol_todo && char_len_here() == 0 {
             search_attr = 0;
         }
         search_attr
@@ -740,7 +740,7 @@ fn peek(window: Win, which: Which, reset: bool, in_progress: bool) -> Peek {
 /// are excluded: they name real positions and never the break.
 pub(crate) fn get_prevcol_hl_flag(window: Win, curcol: ColNr) -> bool {
     // Not really at that column when text to the left is being skipped.
-    let skip = if window.wo_wrap() != 0 {
+    let skip = if window.wo_wrap() {
         window.w_skipcol()
     } else {
         window.w_leftcol()

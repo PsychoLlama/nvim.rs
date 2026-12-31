@@ -270,7 +270,7 @@ impl Win {
 ///
 pub(crate) fn get_fileformat(buffer: Buf) -> c_int {
     let c = buffer.read().b_p_ff.bytes().first().copied().unwrap_or(0);
-    if buffer.b_p_bin() != 0 || c == b'u' {
+    if buffer.b_p_bin() || c == b'u' {
         EOL_UNIX
     } else if c == b'm' {
         EOL_MAC
@@ -289,7 +289,7 @@ impl Buf {
         let c = if let Some(forced) = force_ff {
             forced
         } else {
-            if force_bin.unwrap_or(self.b_p_bin() != 0) {
+            if force_bin.unwrap_or(self.b_p_bin()) {
                 return EOL_UNIX;
             }
             self.read().b_p_ff.bytes().first().copied().unwrap_or(0)

@@ -131,7 +131,7 @@ fn getvcol_impl(window: Win, pos: &mut Pos, disp: bool, end_at: VcolEnd) -> (Col
     let cursor_at_tab_end = chr.value == c_int::from(TAB)
         && !concealed
         && STATE.get() & MODE_NORMAL != 0
-        && window.wo_list() == 0
+        && !window.wo_list()
         && !virtual_active(window)
         && !(visual_active() && (P_SEL.first_byte() == b'e' || ltoreq(*pos, visual_anchor())));
     let cursor = if cursor_at_tab_end {
@@ -148,7 +148,7 @@ pub(crate) fn getvcol_nolist(pos: &mut Pos) -> ColNr {
     let win = Win::current();
     let list_save = win.wo_list();
 
-    win.set_wo_list(0);
+    win.set_wo_list(false);
     let vcol = if pos.coladd != 0 {
         getvvcol(win, pos).1
     } else {

@@ -198,7 +198,7 @@ pub fn scroll_to_fraction(window: Win, prev_height: c_int) {
     // `'scrollbind'` is set on a window that is not current, or when the whole
     // buffer fits and its first line is visible.
     if height > 0
-        && (window.wo_scb() == 0 || window.is_current())
+        && (!window.wo_scb() || window.is_current())
         && (LineNr::new(height) < window.buffer().line_count() || window.w_topline() > LineNr::ONE)
     {
         // Find a `w_topline` that shows the cursor at the same relative
@@ -312,7 +312,7 @@ pub fn win_set_inner_size(window: Win, valid_cursor: bool) {
             // With 'smoothscroll' `w_skipcol` is the scroll position: keep
             // it. Otherwise it only keeps the cursor visible and is computed
             // again.
-            if window.wo_sms() == 0 {
+            if !window.wo_sms() {
                 window.set_w_skipcol(ColNr::ZERO);
             }
             scroll_to_fraction(window, prev_height);
@@ -731,7 +731,7 @@ pub fn only_one_window() -> bool {
                 buf_is_help(wp.buffer_or_none()),
                 buf_is_help(Buf::current_or_none()),
             );
-            let skip = (help && !cur_help) || wp.w_floating() || wp.wo_pvw() != 0;
+            let skip = (help && !cur_help) || wp.w_floating() || wp.wo_pvw();
             !skip || wp.is_current()
         })
         .count();

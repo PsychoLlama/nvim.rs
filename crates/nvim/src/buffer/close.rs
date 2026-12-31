@@ -360,7 +360,7 @@ pub fn close_buffer(
     if buf_is_quickfix(Some(buffer))
         && let Some(wp) = live_win.filter(|wp| wp.w_buffer() == buffer)
     {
-        wp.set_wo_wfh(0);
+        wp.set_wo_wfh(false);
     }
 
     // Remember if the buffer may be hidden soon, or is already hidden.
@@ -428,7 +428,7 @@ pub fn close_buffer(
             wp.set_w_buffer(Buf::NULL);
         }
         if how.del {
-            buf.set_b_p_bl(0);
+            buf.set_b_p_bl(false);
         }
     }
     // NOTE: at this point "curbuf" may be invalid!
@@ -538,12 +538,12 @@ fn unlink_and_free(buffer: Buf, clear_w_buf: Option<Win>) {
 pub fn buf_clear_file(buffer: Buf) {
     buffer.set_line_count(LineNr::ONE);
     unchanged(buffer, true, true);
-    buffer.set_b_p_eof(0);
-    buffer.set_b_start_eof(0);
-    buffer.set_b_p_eol(1);
-    buffer.set_b_start_eol(1);
-    buffer.set_b_p_bomb(0);
-    buffer.set_b_start_bomb(0);
+    buffer.set_b_p_eof(false);
+    buffer.set_b_start_eof(false);
+    buffer.set_b_p_eol(true);
+    buffer.set_b_start_eol(true);
+    buffer.set_b_p_bomb(false);
+    buffer.set_b_start_bomb(false);
     // Every caller has closed the memline already (`buf_freeall`), so there
     // is no memfile left to drop here.
     debug_assert!(
@@ -686,7 +686,7 @@ fn announce_unload(buffer: Buf, flags: c_int) -> Option<Buf> {
     }
     let mut buf = bufref.get()?;
     if flags & BFA_DEL != 0
-        && buf.b_p_bl() != 0
+        && buf.b_p_bl()
         && fire_named(AutoEvent::BufDelete, buf)
         && !bufref.valid()
     {

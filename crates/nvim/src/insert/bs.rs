@@ -190,9 +190,7 @@ pub(crate) fn ins_bs(c: Key, mode: Backspace, inserted_space: &mut bool) -> bool
         // Keep the indent: CTRL-U stops at the first non-blank if there
         // is one before the cursor.
         let mut mincol: ColNr = ColNr::ZERO;
-        if mode == Backspace::Line
-            && (Buf::current().b_p_ai() != 0 || cindent_on())
-            && !REVINS_ON.get()
+        if mode == Backspace::Line && (Buf::current().b_p_ai() || cindent_on()) && !REVINS_ON.get()
         {
             let save_col = Win::current().cursor().col();
             beginline(BeginlineOpts::WHITE);
@@ -356,7 +354,7 @@ fn bs_join_line() -> bool {
 /// then pads forward with spaces.  `charsize_nowrap` is used throughout so
 /// that virtual text and wrapping cannot change the answer.
 fn bs_one_shiftwidth(in_indent: bool) {
-    let use_ts = Win::current().wo_list() == 0 || Win::current().lcs_tab1() != ScreenChar::EMPTY;
+    let use_ts = !Win::current().wo_list() || Win::current().lcs_tab1() != ScreenChar::EMPTY;
     let (want_vcol, want_col, mut space_vcol) = with_cursor_line(|line, cursor_at| {
         // The cursor's virtual column, and the last white space before it
         // that is preceded by non-white space.

@@ -66,7 +66,7 @@ pub fn ex_append(excmd: &mut ExArg) {
     }
 
     // First autoindent comes from the line we start on.
-    if cmdidx != CmdIdx::change && Buf::current().b_p_ai() != 0 && lnum > LineNr::ZERO {
+    if cmdidx != CmdIdx::change && Buf::current().b_p_ai() && lnum > LineNr::ZERO {
         APPEND_INDENT.set(get_indent_lnum(lnum));
     }
 
@@ -87,7 +87,7 @@ pub fn ex_append(excmd: &mut ExArg) {
     loop {
         MSG_SCROLL.set(1);
         NEED_WAIT_RETURN.set(false);
-        if Buf::current().b_p_ai() != 0 {
+        if Buf::current().b_p_ai() {
             if APPEND_INDENT.get() >= 0 {
                 indent = APPEND_INDENT.replace(-1);
             } else if lnum > LineNr::ZERO {
@@ -176,7 +176,7 @@ pub fn ex_append(excmd: &mut ExArg) {
 
 /// Flip 'autoindent' for the duration of a `!` command.
 fn toggle_autoindent() {
-    Buf::current().set_b_p_ai(c_int::from(Buf::current().b_p_ai() == 0));
+    Buf::current().set_b_p_ai(!Buf::current().b_p_ai());
 }
 
 /// The next line for `:append` to insert.
@@ -239,11 +239,7 @@ pub fn ex_change(excmd: &mut ExArg) {
 
     // The ! flag toggles autoindent.
     let autoindent = Buf::current().b_p_ai();
-    if if forceit {
-        autoindent == 0
-    } else {
-        autoindent != 0
-    } {
+    if if forceit { !autoindent } else { autoindent } {
         APPEND_INDENT.set(get_indent_lnum(line1));
     }
 

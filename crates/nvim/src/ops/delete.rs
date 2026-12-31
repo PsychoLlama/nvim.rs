@@ -83,7 +83,7 @@ pub fn op_delete(op: &mut OpArg) -> Result<(), NotDeleted> {
         u_save_cursor()?;
         return Ok(());
     }
-    if Buf::current().b_p_ma() == 0 {
+    if !Buf::current().b_p_ma() {
         emsg(gettext(E_MODIFIABLE));
         return Err(NotDeleted::NotModifiable);
     }
@@ -297,7 +297,7 @@ fn delete_whole_lines(op: &OpArg) -> Result<(), UndoFailed> {
         Win::current().cursor().set_lnum(lnum);
     }
     u_save_cursor()?;
-    if Buf::current().b_p_ai() != 0 {
+    if Buf::current().b_p_ai() {
         // Keep the indent, on the first non-white character; `DID_AI` is
         // what deletes it again if the insert is left with ESC.
         beginline(BeginlineOpts::WHITE);

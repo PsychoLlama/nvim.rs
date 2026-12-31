@@ -284,7 +284,7 @@ fn prepare_command_line(s: &mut CommandLineState, cc: Cc) {
     clear_cmdline_orig();
 
     CMDMSG_RL.set(
-        Win::current().wo_rl() != 0
+        Win::current().wo_rl()
             && Win::current().read().w_onebuf_opt.wo_rlc.first_byte() == b's'
             && (s.firstc == b'/' || s.firstc == b'?'),
     );

@@ -75,7 +75,7 @@ pub fn nvim_eval_statusline(
     // cursor away and back.
     let win = ctx.win;
     let crb_save = win.wo_crb();
-    win.set_wo_crb(0);
+    win.set_wo_crb(false);
     let want_hl = opts.highlights.unwrap_or(false);
     let job = StlJob {
         win,
@@ -228,7 +228,7 @@ fn statuscol_state(
         num_id
     } else if on_cursorline {
         HLF_CLN
-    } else if win.wo_rnu() != 0 {
+    } else if win.wo_rnu() {
         // 'relativenumber' colours the lines above and below differently.
         if lnum < win.cursor().lnum() {
             HLF_LNA

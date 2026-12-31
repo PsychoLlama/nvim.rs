@@ -60,7 +60,7 @@ pub(crate) fn nv_g_home_m_cmd(cmd_arg: &mut CmdArg) {
     cmd_arg.op().edit().motion_type = MotionType::CharWise;
     cmd_arg.op().edit().inclusive = false;
     let mut i;
-    if win.wo_wrap() != 0 && win.w_view_width() != 0 {
+    if win.wo_wrap() && win.w_view_width() != 0 {
         // A wrapped line's first screen row can be narrower than the rest,
         // so the row the cursor is on decides where its start is.
         let width1 = win.w_view_width() - win.col_off();
@@ -84,7 +84,7 @@ pub(crate) fn nv_g_home_m_cmd(cmd_arg: &mut CmdArg) {
     }
     if cmd_arg.nchar.is('m') {
         i += (win.w_view_width() - win.col_off()
-            + if win.wo_wrap() != 0 && i > 0 {
+            + if win.wo_wrap() && i > 0 {
                 win.col_off2()
             } else {
                 0
@@ -159,7 +159,7 @@ pub(crate) fn nv_g_dollar_cmd(cmd_arg: &mut CmdArg) {
     let to_last_non_blank = cmd_arg.nchar == SpecialKey::End || cmd_arg.nchar == SpecialKey::Kend;
     op.edit().motion_type = MotionType::CharWise;
     op.edit().inclusive = true;
-    if win.wo_wrap() != 0 && win.w_view_width() != 0 {
+    if win.wo_wrap() && win.w_view_width() != 0 {
         win.set_w_curswant(ColNr::MAX);
         if cmd_arg.count1 == 1 {
             let width1 = win.w_view_width() - col_off;
@@ -178,7 +178,7 @@ pub(crate) fn nv_g_dollar_cmd(cmd_arg: &mut CmdArg) {
             // A character wider than one cell straddles the edge; step
             // back onto the last one that fits.
             if win.cursor().col() > ColNr::ZERO
-                && win.wo_wrap() != 0
+                && win.wo_wrap()
                 && cursor_disp_vcol(win) > ColNr::new(i)
             {
                 win.cursor().set_col(win.cursor().col() - 1);
@@ -240,7 +240,7 @@ fn nv_g_select(cmd_arg: &mut CmdArg) {
 /// when 'wrap' is off.
 fn nv_g_screen_line(cmd_arg: &mut CmdArg, dir: c_int) {
     let op = cmd_arg.op();
-    let moved = if Win::current().wo_wrap() == 0 {
+    let moved = if !Win::current().wo_wrap() {
         op.edit().motion_type = MotionType::LineWise;
         let stop_at_end = op.op_type() == OpType::Nop;
         if dir == FORWARD as c_int {

@@ -65,7 +65,7 @@ pub(crate) fn cmdpreview_open_buf() -> Option<Buf> {
     // Temporarily switch to the preview buffer to set it up.
     let switch = CtxSwitch::to_buf(cmdpreview_buf, CtxSwitchFlags::KEEP_DIRS);
     buf_clear();
-    Buf::current().set_b_p_ma(1);
+    Buf::current().set_b_p_ma(true);
     Buf::current().set_b_p_ul(-1);
     // Reset 'textwidth', which a ftplugin may have set.
     Buf::current().set_b_p_tw(0);
@@ -111,10 +111,10 @@ pub(crate) fn cmdpreview_open_win(cmdpreview_buf: Buf) -> Option<Win> {
         return None;
     }
 
-    Win::current().set_wo_cul(0);
-    Win::current().set_wo_cuc(0);
-    Win::current().set_wo_spell(0);
-    Win::current().set_wo_fen(0);
+    Win::current().set_wo_cul(false);
+    Win::current().set_wo_cuc(false);
+    Win::current().set_wo_spell(false);
+    Win::current().set_wo_fen(false);
 
     win_enter(save_curwin, false);
     preview_win.get()
@@ -178,8 +178,8 @@ pub(crate) fn cmdpreview_prepare(cpinfo: &mut CpInfo) {
         cpinfo.win_info.push(cp_wininfo);
 
         // Both would otherwise mess up the preview's highlights.
-        win.set_wo_cul(0);
-        win.set_wo_cuc(0);
+        win.set_wo_cul(false);
+        win.set_wo_cuc(false);
     }
 
     drop(saved_bufs);
@@ -236,7 +236,7 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
             // `:command-preview` callback may have set 'nomodifiable'
             // (#42893), which must not stop the revert.
             let save_ma = buf.b_p_ma();
-            buf.set_b_p_ma(1);
+            buf.set_b_p_ma(true);
             let undone = u_undo_and_forget(count, false);
             buf.set_b_p_ma(save_ma);
             if !undone {

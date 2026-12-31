@@ -95,7 +95,7 @@ pub fn buflist_setfpos(
 /// Whether `entry` has `'diff'` set and the diff belongs to another tab page
 /// -- a diff is local to a tab page.
 fn wininfo_other_tab_diff(entry: &WinInfo) -> bool {
-    if entry.wi_opt.wo_diff == 0 {
+    if !entry.wi_opt.wo_diff {
         return false;
     }
     // A window of the current tab page means the buffer was in diff mode

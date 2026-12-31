@@ -256,9 +256,9 @@ pub(crate) fn set_init_1(clean_arg: bool) {
 
     Buf::current().set_b_p_initialized(true);
     // The four global-local options the first buffer starts unset.
-    Buf::current().set_b_p_ac(-1);
-    Buf::current().set_b_p_ar(-1);
-    Buf::current().set_b_p_fs(-1);
+    Buf::current().set_b_p_ac(None);
+    Buf::current().set_b_p_ar(None);
+    Buf::current().set_b_p_fs(None);
     Buf::current().set_b_p_ul(OptInt::from(NO_LOCAL_UNDOLEVEL));
 
     check_buf_options(Buf::current());

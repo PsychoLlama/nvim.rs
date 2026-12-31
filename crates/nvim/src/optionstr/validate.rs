@@ -314,7 +314,7 @@ pub fn validate_cursorlineopt(args: &OptSet) -> Result<(), OptError> {
 /// encoding, not a list, and changes a buffer's text.
 pub fn validate_encoding(args: &OptSet) -> Result<(), OptError> {
     if args.os_idx == OPT_FILEENCODING {
-        if args.os_buf.b_p_ma() == 0 && args.os_flags != OptionSetFlags::GLOBAL {
+        if !args.os_buf.b_p_ma() && args.os_flags != OptionSetFlags::GLOBAL {
             return Err(E_MODIFIABLE.into());
         }
         // Catches confusing it with 'fileencodings'.
@@ -339,7 +339,7 @@ pub fn validate_eventignore(args: &OptSet) -> Result<(), OptError> {
 /// 'fileformat': one of its words, and changing a buffer's line endings
 /// changes its text.
 pub fn validate_fileformat(args: &OptSet) -> Result<(), OptError> {
-    if !args.os_flags.has(OptionSetFlags::GLOBAL) && args.os_buf.b_p_ma() == 0 {
+    if !args.os_flags.has(OptionSetFlags::GLOBAL) && !args.os_buf.b_p_ma() {
         return Err(E_MODIFIABLE.into());
     }
     validate_str_generic(args)

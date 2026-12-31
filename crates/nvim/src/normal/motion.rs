@@ -165,7 +165,7 @@ pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: boo
     };
     coladvance(win, want_vcol);
 
-    if win.cursor().col() > ColNr::ZERO && win.wo_wrap() != 0 {
+    if win.cursor().col() > ColNr::ZERO && win.wo_wrap() {
         wp.validate_virtcol();
         let mut virtcol = cursor_disp_vcol(wp);
         // 'showbreak' is drawn in front of every continuation row and is

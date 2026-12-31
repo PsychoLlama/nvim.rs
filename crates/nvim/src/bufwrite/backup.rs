@@ -696,11 +696,7 @@ pub(crate) fn finish_write(
     // meta-data is journalled. Syncing slows the system down but assures
     // the data reached the disk. For a device the fsync is attempted but
     // not complained about; it could be a pipe.
-    let fsync = if buffer.b_p_fs() >= 0 {
-        buffer.b_p_fs() != 0
-    } else {
-        p_fs()
-    };
+    let fsync = buffer.b_p_fs().unwrap_or_else(p_fs);
     if fsync {
         // UV_ENOTSUP is "this storage does not do fsync".
         if let Err(error) = fsync_file(&file)

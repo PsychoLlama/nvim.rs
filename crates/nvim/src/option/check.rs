@@ -111,8 +111,8 @@ pub(crate) fn set_options_bin(oldval: bool, newval: bool, opt_flags: OptionSetFl
         if local {
             buf.set_b_p_tw(0);
             buf.set_b_p_wm(0);
-            buf.set_b_p_ml(0);
-            buf.set_b_p_et(0);
+            buf.set_b_p_ml(false);
+            buf.set_b_p_et(false);
         }
         if global {
             P_TW.set(0);

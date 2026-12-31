@@ -113,7 +113,7 @@ impl Filter {
     fn rejects(&self, buffer: Buf) -> bool {
         self.on
             && (self.bufloaded && !buffer.ml().is_open()
-                || self.buflisted && buffer.b_p_bl() == 0
-                || self.bufmodified && buffer.b_changed() == 0)
+                || self.buflisted && !buffer.b_p_bl()
+                || self.bufmodified && !buffer.b_changed())
     }
 }

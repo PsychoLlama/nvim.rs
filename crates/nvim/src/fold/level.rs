@@ -131,7 +131,7 @@ pub(super) fn fold_update_computed(win: Win, mut top: LineNr, mut bot: LineNr) {
     if by_hand {
         win.set_w_fold_manual(true);
     }
-    if changed && win.wo_fen() != 0 {
+    if changed && win.wo_fen() {
         win.changed_window_setting();
     }
     if let Some(last) = last {

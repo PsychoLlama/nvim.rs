@@ -291,8 +291,8 @@ pub struct CpBufInfo {
     /// `preview` callback between the save and the restore.
     pub(crate) buf: Option<BufId>,
     pub save_b_p_ul: OptInt,
-    pub save_b_p_ma: ::core::ffi::c_int,
-    pub save_b_changed: ::core::ffi::c_int,
+    pub save_b_p_ma: bool,
+    pub save_b_changed: bool,
     pub save_b_op_start: Pos,
     pub save_b_op_end: Pos,
     pub save_changedtick: VarNumber,
@@ -304,8 +304,8 @@ pub struct CpWinInfo {
     pub(crate) win: Option<WinId>,
     pub save_w_cursor: Pos,
     pub save_viewstate: ViewState,
-    pub save_w_p_cul: ::core::ffi::c_int,
-    pub save_w_p_cuc: ::core::ffi::c_int,
+    pub save_w_p_cul: bool,
+    pub save_w_p_cuc: bool,
 }
 /// What handling one command-line key did — C's anonymous
 /// `CMDLINE_NOT_CHANGED` / `CMDLINE_CHANGED` / `GOTO_NORMAL_MODE` enum.
@@ -438,8 +438,8 @@ pub(crate) const CP_WIN_INFO_INIT: CpWinInfo = CpWinInfo {
     win: None,
     save_w_cursor: POS_INIT,
     save_viewstate: VIEWSTATE_INIT,
-    save_w_p_cul: 0,
-    save_w_p_cuc: 0,
+    save_w_p_cul: false,
+    save_w_p_cuc: false,
 };
 
 /// An empty [`CpInfo`]: nothing saved yet.

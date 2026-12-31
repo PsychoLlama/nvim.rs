@@ -258,7 +258,7 @@ impl Cells {
         {
             return;
         }
-        if window.wo_cuc() != 0
+        if window.wo_cuc()
             && wlv.hl_vcol() == window.w_virtcol().get()
             && wlv.lnum != window.cursor().lnum()
         {

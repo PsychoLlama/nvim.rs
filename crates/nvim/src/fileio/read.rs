@@ -188,7 +188,7 @@ pub(crate) fn readfile_named(
             if !how.dummy {
                 Buf::current().file_message(sfname, gettext(E_INTERR), None);
                 if how.newfile {
-                    Buf::current().edit().b_p_ro = c_int::from(true); // must use "w!" now
+                    Buf::current().edit().b_p_ro = true; // must use "w!" now
                 }
             }
             MSG_SCROLL.set(msg_save);
