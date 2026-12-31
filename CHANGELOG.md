@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2026.12.31-f05d34206c]
+
 ### Fixed
 
 - Four ways to crash the editor: `:tabdo` when an autocommand closes the tab page it enters, `g$` in a window with no room for text beside its number column, a conceal replacement on the line break of a line that fills the window, and `:cexpr` while an autocommand wipes all buffers.
@@ -610,7 +612,8 @@ Safety foundation: make undefined behavior observable, then structurally shrink 
 
 First tagged release (unstable). The c2rust transpile of Neovim from C to Rust, made to build and pass the functional, old, and unit suites, with the CalVer release pipeline in place. The starting point: ~1.21M lines of mostly `unsafe` Rust with no user-visible change from upstream.
 
-[Unreleased]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.27-1fbe26d164...HEAD
+[Unreleased]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.31-f05d34206c...HEAD
+[2026.12.31-f05d34206c]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.27-1fbe26d164...2026.12.31-f05d34206c
 [2026.12.27-1fbe26d164]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.23-c88acef0a9...2026.12.27-1fbe26d164
 [2026.12.23-c88acef0a9]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.17-7306372cb7...2026.12.23-c88acef0a9
 [2026.12.17-7306372cb7]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.14-23f2fd360d...2026.12.17-7306372cb7
