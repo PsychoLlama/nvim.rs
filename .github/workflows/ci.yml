@@ -40,11 +40,7 @@ jobs:
       - name: Cache build directory
         uses: actions/cache@v6
         with:
-          # tools/ffigen builds too: `abi-ledger --check` compiles
-          # unit-fixtures.so against the ffigen-generated cdefs chunk.
-          path: |
-            target/
-            tools/ffigen/target/
+          path: target/
           key: ${{ runner.os }}-target-dev-${{ hashFiles('**/Cargo.lock', 'flake.lock') }}
           restore-keys: |
             ${{ runner.os }}-target-dev-
