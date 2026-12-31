@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Four ways to crash the editor: `:tabdo` when an autocommand closes the tab page it enters, `g$` in a window with no room for text beside its number column, a conceal replacement on the line break of a line that fills the window, and `:cexpr` while an autocommand wipes all buffers.
+- `nvim_win_set_height()` on a window in another tab page changed the current tab page's `'cmdheight'`, which could make its windows taller than the screen.
+- `Vp` over the only line of a buffer, an empty one, left an empty line below the text.
+
 ## [2026.12.27-1fbe26d164]
 
 ### Changed
