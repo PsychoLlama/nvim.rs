@@ -131,26 +131,21 @@ unmeasured, as they were when they lived at the repo root):
               item -- a `#[cfg(test)] mod name;` declaration is a separate
               file, and that file is measured in full like any other.
 
-  pub_items   items at the crate's outer boundary: a `pub` declaration or
-              `pub use` re-export at column 0, which is where rustfmt puts
-              every module-level item (an indented one is an associated item
-              or lives in an inline module, and neither is nameable through a
-              `use` path). `unreachable_pub` is denied in both packages, so
-              every one of these really is reachable from outside the crate —
-              which is what makes the number mean something. It is the size of
-              a surface that ought to be a boundary and is not: c2rust made
-              every translation unit's symbols visible, so the tree is ~15k
-              items wide at the root, of which a few hundred are earned (see
-              metrics/visibility-ledger.jsonl). A `pub use` tree counts once
-              however many leaves it names; the point is pressure, not a
-              census. It falls as modules narrow, which is phase 22's business.
-
 plus these whole-tree metrics, which are not per-file:
 
   internal_exports  the number of internal-only exports in the committed ABI
                     ledger (metrics/abi-ledger.jsonl — `just abi-ledger
                     --check` separately guarantees that file matches the
                     tree).
+
+  pub_items         items at a crate's outer boundary: a `pub` declaration or
+                    `pub use` re-export at column 0, which is where rustfmt
+                    puts every module-level item (an indented one is an
+                    associated item or lives in an inline module, and neither
+                    is nameable through a `use` path). `unreachable_pub` is
+                    denied, so every one is reachable from outside its crate.
+                    A `pub use` tree counts once however many leaves it names.
+                    One number for the tree, so an item may move between files.
 
   test_reached_pub  the number of records in metrics/visibility-ledger.jsonl:
                     `pub` items whose only reacher from outside the crate is
@@ -673,7 +668,7 @@ plus these whole-tree metrics, which are not per-file:
                         caller's own. The per-callee breakdown is
                         metrics/wrapper-callees.tsv, written by this script
                         on every run that writes the baseline and compared
-                        literally under `--check`: one JSON object per callee
+                        literally under `--check`: one row per callee
                         with its `count`, how many `unsafe fn` definitions
                         answer to the name (`defs`, and `def` when exactly one
                         file holds them), and `no_raw` — whether every one of
@@ -894,7 +889,7 @@ Two things here are not counts but hard checks, and each fails the run
 outright.
 
 **Where the unsafe-code attributes sit** (`check_unsafe_placement`, over
-crates/nvim/src): a file allowing unsafe code off PERIMETER; a file carrying
+every first-party crate's src): a file allowing unsafe code off PERIMETER; a file carrying
 neither the allow nor `forbid(unsafe_code)` that is not a module file (`mod.rs`,
 `lib.rs`, `x.rs` beside `x/`) over a descendant that allows -- the "neither"
 list, computed, because `allow` under a `forbid` is E0453; and an allow file
@@ -958,6 +953,7 @@ Usage: ratchet.py [--check] [--allow-growth] [--dimension NAME]
 
 import collections
 import functools
+import itertools
 import json
 import multiprocessing
 import re
@@ -1091,14 +1087,14 @@ COUNTED = {
 # inside an `unsafe extern` block has the block's `{` between the two words.
 COUNTED_RE = {
     "extern_abi": re.compile(r"\bextern\s+fn [A-Za-z_]"),
-    # ABI-blind for the same reason `extern_abi` is: masking blanks the ABI
-    # string. `pub(crate)`/`pub(super)` do not match — the space is required.
-    "pub_items": re.compile(
-        r"^pub (?:unsafe )?(?:extern\s+)?"
-        r"(?:fn|static|const|struct|enum|union|trait|type|mod|use)\b",
-        re.M,
-    ),
 }
+# A whole-tree count (`pub_items`), ABI-blind for the same reason `extern_abi`
+# is. `pub(crate)`/`pub(super)` do not match: the space is required.
+PUB_ITEM = re.compile(
+    r"^pub (?:unsafe )?(?:extern\s+)?"
+    r"(?:fn|static|const|struct|enum|union|trait|type|mod|use)\b",
+    re.M,
+)
 # The globals whose raw address a C library owns, and the reason for each.
 # These are the `cell_ptr` floor: they are subtracted from the tree's total
 # and are not counted by any of the three whole-tree numbers, because they
@@ -3894,24 +3890,48 @@ AUDIT_CLASSES = {
 TABLE_ROW = re.compile(r"^\|(.*)\|\s*$", re.M)
 
 
-def doc_number(text):
-    return int(text.replace(",", ""))
+class DocNumbers:
+    """A doc's text, and the measured numbers written over the ones in it.
+
+    Editing in place, from the back, so that a span found in the text as it
+    was read stays good: every number goes through `put` and nothing is
+    written until `text()`."""
+
+    def __init__(self, text):
+        self.source = text
+        self.edits = []
+
+    def put(self, start, end, value, width=0):
+        """`value` over source[start:end], right-aligned in `width`."""
+        self.edits.append((start, end, f"{value:,}".rjust(width)))
+
+    def text(self):
+        out = self.source
+        for start, end, new in sorted(self.edits, reverse=True):
+            out = out[:start] + new + out[end:]
+        return out
 
 
 def row_tables(text):
-    """Each perimeter row of a doc's tables, as (row text, {header: cell}).
+    """Each perimeter row of a doc's tables, as (row text, {header: cell},
+    {header: where the cell sits between its pipes}).
 
     A table counts when its header has a `files` column; a row is one whose
     first cell names paths in backticks."""
     rows, header = [], None
     for m in TABLE_ROW.finditer(text):
-        cells = [c.strip() for c in m.group(1).split("|")]
+        raw = m.group(1).split("|")
+        cells = [c.strip() for c in raw]
         if all(set(c) <= set("-: ") for c in cells):
             continue
         if "files" in cells:
             header = cells
         elif header and BACKTICKED.search(cells[0]) and len(cells) == len(header):
-            rows.append((cells[0], dict(zip(header, cells))))
+            spans, at = [], m.start(1)
+            for cell in raw:
+                spans.append((at, at + len(cell)))
+                at += len(cell) + 1
+            rows.append((cells[0], dict(zip(header, cells)), dict(zip(header, spans))))
         elif not BACKTICKED.search(cells[0]):
             header = None
     return rows
@@ -3934,16 +3954,52 @@ def row_measure(cell, allowing, stats, unsafe_fns):
     )
 
 
-def check_row_tables(stats, tree, unsafe_fns):
-    """docs/perimeter.md's list and docs/unsafe-audit.md's rows say what the
-    tree measures: each row's files (that allow unsafe code), unchecked
-    statements and `unsafe fn`s, every PERIMETER entry in exactly one row of
-    each table, and the audit's class totals and headline numbers.
+# A file's statements in a row's prose: "`node.rs` 38" or "`luv.rs` (19)".
+PROSE_COUNT = re.compile(r"`([\w./]+(?:\.rs|/))`\s+\(?(\d+(?:,\d{3})*)\b")
+SECTION = re.compile(r"^#{2,3} .*$", re.M)
 
-    Only the "Today" line used to be checked, and every other number in the
-    two docs drifted: slices applied their deltas to counts that were
-    already wrong (the raw-memory class read 13 files and 221 statements
-    against a measured 16 and 246)."""
+
+def prose_counts(text, allowing, stats, numbers, bad):
+    """Write each per-file count in the prose of a row's own section.
+
+    A section is headed by the row's paths, and a name in it is a file (or a
+    directory) under one of them, by the tail of its path."""
+    heads = [*SECTION.finditer(text)]
+    for head, after in itertools.zip_longest(heads, heads[1:]):
+        entries = {
+            perimeter_path(path)
+            for spelled in BACKTICKED.findall(head.group())
+            for path in expand_braces(spelled.strip())
+        }
+        if not entries & PERIMETER.keys():
+            continue
+        end = after.start() if after else len(text)
+        for m in PROSE_COUNT.finditer(text, head.end(), end):
+            name = m.group(1)
+            files = [
+                f
+                for f in allowing
+                if in_home(f, entries)
+                and (f"/{name}" in f if name.endswith("/") else f.endswith(f"/{name}"))
+            ]
+            if not files:
+                bad.append(f"{head.group()}: {name} names no file of the row")
+            elif len(files) > 1 and not name.endswith("/"):
+                bad.append(f"{head.group()}: {name} is ambiguous: {files}")
+            else:
+                value = sum(stats[f]["unsafe_stmts"] for f in files)
+                numbers.put(*m.span(2), value)
+
+
+def sync_row_tables(stats, tree, unsafe_fns, check):
+    """Write the measured numbers into docs/perimeter.md's list and all of
+    docs/unsafe-audit.md -- rows, class totals, headline and the per-file
+    counts in each row's prose -- or fail when one is stale.
+
+    What a person writes is the rest: a PERIMETER entry missing from a table,
+    in two rows of one, or a name in the prose that is no file fails either
+    way. Only the "Today" line used to be written, and the numbers people kept
+    drifted: slices applied their deltas to counts that were already wrong."""
     allowing = sorted(
         f
         for f, m in tree.items()
@@ -3952,12 +4008,14 @@ def check_row_tables(stats, tree, unsafe_fns):
     crate_files = [f for f in tree if f.startswith(UNSAFE_PLACED_SRCS)]
     forbidding = sum(FORBID in tree[f] for f in crate_files)
     bad = []
+    fresh = {}
     classes = collections.defaultdict(lambda: [0, 0])
     for doc in (PERIMETER_DOC, AUDIT_DOC):
         name = doc.relative_to(ROOT)
         text = doc.read_text()
+        numbers = DocNumbers(text)
         claimed = collections.Counter()
-        for cell, row in row_tables(text):
+        for cell, row, spans in row_tables(text):
             entries, files, stmts, fns = row_measure(cell, allowing, stats, unsafe_fns)
             claimed.update(entries & PERIMETER.keys())
             if stray := sorted(entries - PERIMETER.keys()):
@@ -3969,10 +4027,10 @@ def check_row_tables(stats, tree, unsafe_fns):
                 "`unsafe fn`s": fns,
             }
             for header, value in want.items():
-                if header in row and doc_number(row[header]) != value:
-                    bad.append(
-                        f"{name}: row {cell}: {header} {row[header]}, measured {value:,}"
-                    )
+                if header in row:
+                    start, end = spans[header]
+                    # One space of padding each side, as prettier writes it.
+                    numbers.put(start + 1, end - 1, value, width=end - start - 2)
             if "class" in row:
                 classes[row["class"]][0] += files
                 classes[row["class"]][1] += stmts
@@ -3981,36 +4039,55 @@ def check_row_tables(stats, tree, unsafe_fns):
                 bad.append(
                     f"{name}: PERIMETER entry {entry} is in {claimed[entry]} table rows, not 1"
                 )
-    # Prose wraps anywhere, so the sentences are matched on one line.
-    audit = re.sub(r"\s+", " ", AUDIT_DOC.read_text())
-    total = sum(stats[f]["unsafe_stmts"] for f in allowing)
-    expected = [
-        (r"confined to \*\*([\d,]+) files\*\*", len(allowing)),
-        (r"holding \*\*([\d,]+) unchecked\s+statements\*\*", total),
-        (r"Every `unsafe fn` \(([\d,]+)\)", sum(unsafe_fns.values())),
-        (r"The other ([\d,]+) of the editor's", len(crate_files) - len(allowing)),
-        (r"editor's ([\d,]+) source files", len(crate_files)),
-        (r"all but ([\d,]+) say so", len(crate_files) - len(allowing) - forbidding),
-    ]
-    for label, cls in AUDIT_CLASSES.items():
-        files, stmts = classes[cls]
-        expected.append((rf"\*\*{label} — ([\d,]+) files?,", files))
-        expected.append((rf"\*\*{label} — [\d,]+ files?, ([\d,]+) statements", stmts))
-    for pattern, value in expected:
-        m = re.search(pattern, audit)
-        if m is None:
-            bad.append(
-                f"{AUDIT_DOC.relative_to(ROOT)}: no sentence matching /{pattern}/"
-            )
-        elif doc_number(m.group(1)) != value:
-            bad.append(
-                f"{AUDIT_DOC.relative_to(ROOT)}: /{pattern}/ says {m.group(1)}, measured {value:,}"
-            )
+        if doc == AUDIT_DOC:
+            total = sum(stats[f]["unsafe_stmts"] for f in allowing)
+            sentences = [
+                (r"confined to \*\*([\d,]+) files\*\*", len(allowing)),
+                (r"holding \*\*([\d,]+) unchecked statements\*\*", total),
+                (r"Every `unsafe fn` \(([\d,]+)\)", sum(unsafe_fns.values())),
+                (r"other ([\d,]+) of the editor's", len(crate_files) - len(allowing)),
+                (r"editor's ([\d,]+) source files", len(crate_files)),
+                (
+                    r"all but ([\d,]+) say so",
+                    len(crate_files) - len(allowing) - forbidding,
+                ),
+                (
+                    r"the ([\d,]+) are module roots",
+                    len(crate_files) - len(allowing) - forbidding,
+                ),
+            ]
+            for label, cls in AUDIT_CLASSES.items():
+                files, stmts = classes[cls]
+                row = rf"\*\*{label} — ([\d,]+) files?, ([\d,]+) statements"
+                sentences.append((row, files, stmts))
+            for pattern, *values in sentences:
+                # Prose wraps anywhere.
+                m = re.search(pattern.replace(" ", r"\s+"), text)
+                if m is None:
+                    bad.append(f"{name}: no sentence matching /{pattern}/")
+                    continue
+                for group, value in enumerate(values, 1):
+                    numbers.put(*m.span(group), value)
+            prose_counts(text, allowing, stats, numbers, bad)
+        fresh[doc] = (text, numbers.text())
     if bad:
+        sys.exit("ratchet: the perimeter docs need an edit:\n  " + "\n  ".join(bad))
+    for doc, (text, new) in fresh.items():
+        if text == new:
+            continue
+        if not check:
+            doc.write_text(new)
+            continue
+        name = doc.relative_to(ROOT)
+        stale = [
+            f"{name}:{n}: {was.strip()[:100]}"
+            for n, (was, now) in enumerate(zip(text.splitlines(), new.splitlines()), 1)
+            if was != now
+        ]
         sys.exit(
             "ratchet: the perimeter docs' counts are stale:\n  "
-            + "\n  ".join(bad)
-            + "\nFix the numbers (or the rows) in the same commit as the code."
+            + "\n  ".join(stale)
+            + "\nRun `just refresh` and commit the result."
         )
 
 
@@ -4599,6 +4676,7 @@ def int_aliases(aliases):
 def whole_tree(stats, tree, sites):
     """The name-keyed whole-tree counts. See the doc block."""
     return {
+        "pub_items": sum(len(PUB_ITEM.findall(m)) for m in tree.values()),
         **cell_ptr_partition(stats, tree),
         "cell_copy_owner": sum(
             len(CELL_COPY_OWNER_RE.findall(m)) for m in tree.values()
@@ -4989,6 +5067,7 @@ def render(
 # the order they are written to metrics/ratchet.json.
 WHOLE_TREE_LABEL = {
     "internal_exports": "abi-ledger internal exports",
+    "pub_items": "items at a crate's outer boundary",
     "test_reached_pub": "test-reached pub items",
     "cell_ptr_keepers": "cell_ptr sites on a ruled multi-site keeper",
     "cell_ptr_accessors": "one-per-cell acquire-once cell_ptr sites",
@@ -6473,7 +6552,7 @@ def self_test():
     for source, expected in SELF_TEST_EXTERN_ABI:
         got = len(needle.findall(mask(source)))
         assert got == expected, f"extern_abi={got}, want {expected}, for {source!r}"
-    needle = COUNTED_RE["pub_items"]
+    needle = PUB_ITEM
     for source, expected in SELF_TEST_PUB_ITEMS:
         got = len(needle.findall(mask(source)))
         assert got == expected, f"pub_items={got}, want {expected}, for {source!r}"
@@ -6616,10 +6695,25 @@ def self_test():
         }
         assert got == expected, f"placement={got}, want {expected}, for {files}"
     assert expand_braces("a/{b,c}.rs") == ["a/b.rs", "a/c.rs"]
-    assert row_tables(
+    table = (
         "| row | class | files |\n| --- | --- | ---: |\n| `a/`, `b.rs` | x | 1,2 |\n"
         "\n| prose | no | 3 |\n"
-    ) == [("`a/`, `b.rs`", {"row": "`a/`, `b.rs`", "class": "x", "files": "1,2"})]
+    )
+    [(cell, row, spans)] = row_tables(table)
+    assert cell == "`a/`, `b.rs`"
+    assert row == {"row": cell, "class": "x", "files": "1,2"}
+    assert table[slice(*spans["files"])] == " 1,2 "
+    numbers = DocNumbers("| `a/` |  999 | of 7 |")
+    numbers.put(8, 13, 1000, width=5)
+    numbers.put(19, 20, 12)
+    assert numbers.text() == "| `a/` |1,000 | of 12 |"
+    prose = "(`a.rs` 7, `b/c.rs` 1,207; `d.rs` (19)), `e/` 3 and `f.rs`"
+    assert PROSE_COUNT.findall(prose) == [
+        ("a.rs", "7"),
+        ("b/c.rs", "1,207"),
+        ("d.rs", "19"),
+        ("e/", "3"),
+    ]
     for case, expected in SELF_TEST_PERIMETER_CHECK:
         stats = {
             (entry + "x.rs" if entry.endswith("/") else entry): {
@@ -6744,7 +6838,7 @@ def main():
     index = unsafe_fn_index(tree)
     check_unsafe_fn_allowlist(index, unsafe_fn_allowlist())
     sync_perimeter_doc(stats, "--check" in args)
-    check_row_tables(stats, tree, sites["unsafe_fns"])
+    sync_row_tables(stats, tree, sites["unsafe_fns"], "--check" in args)
     sync_wrapper_table(wrapper_table(by_callee, index), "--check" in args)
     counts = {**ledgers(), **whole_tree(stats, tree, sites)}
     content = render(stats, counts, allowing_casts, allowing)

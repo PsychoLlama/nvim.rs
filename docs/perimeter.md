@@ -124,13 +124,14 @@ carrying its reason. Six things follow from it:
   fails when they are stale. Hand-maintained, all five drifted — the line
   claimed 48,358 outside against a real 47,002 — and a number in prose that
   nothing checks is a number nobody can cite.
-- **The tables are measured too.** `check_row_tables` recounts every row of
-  the list above and of [docs/unsafe-audit.md](unsafe-audit.md)'s rows (files,
-  unchecked statements, `unsafe fn`s), the audit's class totals and its
-  headline, and fails the run on a stale number or a `PERIMETER` entry that
-  is not in exactly one row. Before it, slices applied their deltas to
-  counts that had already drifted (the raw-memory class read 13 files and
-  221 statements against a measured 16 and 246).
+- **The tables are written too.** `sync_row_tables` does the same for every
+  row of the list above and for all the numbers in
+  [docs/unsafe-audit.md](unsafe-audit.md): its rows (files, unchecked
+  statements, `unsafe fn`s), class totals, headline and the per-file counts
+  in each row's prose. A `PERIMETER` entry that is not in exactly one row, or
+  a file name in a row's prose that the row does not hold, fails the run.
+  While people kept them, the counts drifted (the raw-memory class read 13
+  files and 221 statements against a measured 16 and 246).
 
 To add an entry: put the path and its reason in `PERIMETER`, add the row here,
 run `just refresh`, and justify it in the commit message. The number this

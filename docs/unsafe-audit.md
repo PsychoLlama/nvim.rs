@@ -71,14 +71,14 @@ four classes:
   a `tests` module the recipe names by its whole path, and
   `just ratchet --check` fails on one that does not.
 
-The numbers here are checked: `just ratchet --check` measures every row of
-the table below (files that allow unsafe code, their unchecked statements and
-`unsafe fn`s), the class totals and the headline above, and fails when one is
-stale or a `PERIMETER` entry is missing from the table. To read them yourself:
+The numbers here are written by `just refresh` and checked by `just ratchet
+--check`: the rows of the table below (files that allow unsafe code, their
+unchecked statements and `unsafe fn`s), the class totals, the headline above
+and the per-file counts in the sections below. The check also fails when a
+`PERIMETER` entry is missing from the table. To read them yourself:
 `metrics/ratchet.json` holds each file's `unsafe_stmts`, `python3
 scripts/ratchet.py --dimension unsafe_fns` lists the `unsafe fn`s, and `rg -l
-'allow\(unsafe_code\)' crates/nvim/src` lists the files. The per-file counts
-in the sections below are the same measurement, by hand.
+'allow\(unsafe_code\)' crates/*/src` lists the files.
 
 ## The rows
 
@@ -109,11 +109,11 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 
 ### `crates/luajit/src/ffi.rs`, `lua/executor/{luv,state}.rs` — LuaJIT, luv, lpeg
 
-- **What:** `ffi.rs` (67) declares LuaJIT's, luv's and lpeg's C functions —
+- **What:** `ffi.rs` (66) declares LuaJIT's, luv's and lpeg's C functions —
   a declaration is an unchecked promise about a C signature, and costs one
   statement each — and the inline shims over LuaJIT's header macros.
-  `luv.rs` (19) holds the four hooks luv calls to run a libuv callback on the
-  right Lua state; `state.rs` (16) creates and closes Lua states and opens
+  `luv.rs` (18) holds the four hooks luv calls to run a libuv callback on the
+  right Lua state; `state.rs` (15) creates and closes Lua states and opens
   the C libraries onto them.
 - **Contract:** a hook runs on the frame luv calls it on, with the state luv
   hands it; a state is closed once, by the code that made it.
@@ -122,7 +122,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 ### `crates/luajit/src/stack/` — the Lua stack
 
 - **What:** the one module that pushes, pops and reads LuaJIT's value stack
-  (`mod.rs` 58, `dispatch.rs` 24, `userdata.rs` 18, `debug.rs` 9,
+  (`mod.rs` 58, `dispatch.rs` 24, `userdata.rs` 18, `debug.rs` 8,
   `table.rs` 2). Every region is one LuaJIT call, a read of what one
   answered, a userdata block, or the read of the state's `top`/`base`
   fields. The editor's `lua/` reaches Lua only through this module and
@@ -147,7 +147,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 ### `crates/treesitter/src/` — the tree-sitter library
 
 - **What:** parsers, trees, queries and cursors are C objects with C
-  lifetimes, held by Lua userdata whose finaliser deletes them (`mod.rs` 76,
+  lifetimes, held by Lua userdata whose finaliser deletes them (`lib.rs` 76,
   `node.rs` 38, `lang.rs` 24, `parser.rs` 21, `query.rs` 14, `cursor.rs` 12,
   `tree.rs` 8, `ranges.rs` 7, `logger.rs` 4, `init.rs` 1). The unsafe is the
   calls and the reads of the arrays and strings they answer.
@@ -221,7 +221,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 
 - **What:** the output tty/pipe handle on a private write loop, the startup
   timer, the window-size signal and the suspend `kill` (`lifecycle.rs` 18); stdin's
-  read stream's opening, the escape and query timers and `tcgetattr` (`input.rs` 14);
+  read stream's opening, the escape and query timers and `tcgetattr` (`input.rs` 15);
   the UI events that reach libuv (`events.rs` 10); the flush's one
   `uv_write` (`output.rs` 4).
 - **Contract:** the TUI's state is one cell for the life of the process;
@@ -236,14 +236,14 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 
 - **What:** in each file only the foreign call, its declaration and the
   buffer it fills: libuv's `uv_fs_*` and libc's `xattr`/`FILE`/`fcntl`/`write`
-  (`fs/` 43), the environment, `uv_random`, `uname` and the `environ` walk
+  (`fs/` 39), the environment, `uv_random`, `uname` and the `environ` walk
   (`env/mod.rs` 13), `setlocale`/`nl_langinfo` (`lang.rs` 3),
   the `getpw*` family (`users.rs` 8), the clocks and `strftime`/`strptime`
-  (`time.rs` 8), `tcdrain` and the loop polls (`input.rs` 3), the
-  signals (`signal.rs` 5),
+  (`time.rs` 8), `tcdrain` and the loop polls (`input.rs` 1), the
+  signals (`signal.rs` 6),
   `dlopen` for `libcall()` (`dl.rs` 13), `iconv` (`iconv.rs` 7), process
   inspection (`proc.rs` 7), and the C library surface the `libc` crate
-  lacks (`cshim.rs` 35: declarations — among them the three C globals
+  lacks (`cshim.rs` 29: declarations — among them the three C globals
   `environ`, `stdout` and `stderr`, `static mut` because C writes them — and the stand-ins the Miri lane runs instead of
   libc).
 - **Contract:** each region's `// SAFETY:` comment names the buffer and
@@ -257,7 +257,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 
 - **What:** the two lookups (`gettext`, `ngettext`), the three calls that say
   which catalogues and codeset, and `_nl_msg_cat_cntr`, the counter gettext
-  bumps when the locale changes (19), with the Miri lane's stand-ins.
+  bumps when the locale changes, with the Miri lane's stand-ins.
 - **Contract:** every argument is a `&CStr`. An answer that is not the msgid
   itself is copied at once, as gettext promises it only until the next change
   of catalogue; the counter is read and bumped on the thread messages are
@@ -298,7 +298,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 The global allocator (`allocator.rs`) is the same crate's:
 
 - **What:** Rust's global allocator over the same libc `malloc` the
-  `xmalloc` family uses (`malloc`, `posix_memalign`, `realloc`, `free`; 16).
+  `xmalloc` family uses (`malloc`, `posix_memalign`, `realloc`, `free`).
 - **Contract:** because both sides draw from one allocator, a block can cross
   the C boundary in either direction without a copy; adopting a `malloc`
   block as a smaller-capacity `Vec` is sound because `free` and `realloc`
@@ -311,8 +311,7 @@ The global allocator (`allocator.rs`) is the same crate's:
 ### `crates/globalcell/src/lib.rs` — the cell under every global
 
 - **What:** `GlobalCell<T>`, the replacement for the C globals c2rust
-  rendered as mutable statics: one `UnsafeCell` and the `Sync` promise
-  (13).
+  rendered as mutable statics: one `UnsafeCell` and the `Sync` promise.
 - **Contract:** editor state is touched from the main thread only, and no
   reference handed out by `with`/`with_mut`/`with_field` overlaps another
   access to the same cell. **The borrows are checked in every build**,
@@ -385,8 +384,8 @@ The global allocator (`allocator.rs`) is the same crate's:
 
 - **What:** `Win`, `Buf`, `TabPage`, `FrameRef`, `PosRef` and the
   terminal handle `Term` — each a
-  `Copy` value over one pointer (`winlayer.rs` 9, `graph.rs` 17,
-  `deref.rs` 40 — the checked handles, `edit()`/`read()` and the
+  `Copy` value over one pointer (`winlayer.rs` 6, `graph.rs` 17,
+  `deref.rs` 38 — the checked handles, `edit()`/`read()` and the
   `slot_fields!` place getters and setters that `deref/buf_fields.rs` and
   `deref/win_fields.rs` expand —, `terminal.rs` 1). Building one from an address is the
   unsafe step; dereferencing it is not. A terminal handle is a

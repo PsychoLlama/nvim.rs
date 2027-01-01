@@ -267,10 +267,10 @@ unused_mut = "deny"
 # the statement.
 unused_assignments = "deny"
 
-# Every type c2rust emitted wore the C's name. The tree's own are renamed; the
-# 171 left belong to somebody else — libuv's `uv_loop_t`, libc's `size_t`,
+# Every type c2rust emitted wore the C's name. The tree's own are renamed; those
+# left belong to somebody else — libuv's `uv_loop_t`, libc's `size_t`,
 # LuaJIT's `lua_CFunction`, libmpack's tokens — plus c2rust's names for
-# anonymous struct members. Those 26 files carry a per-file `#![allow]` with a
+# anonymous struct members. Their files carry a per-file `#![allow]` with a
 # one-line reason, held shrink-only as `files_allowing_non_camel_case_types`.
 non_camel_case_types = "deny"
 

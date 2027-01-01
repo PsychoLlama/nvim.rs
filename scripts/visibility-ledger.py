@@ -50,12 +50,12 @@ worth saying out loud rather than being relied on silently:
     ledger nor the `pub_items` total below would mean anything.
 
 What the ledger still cannot see is the other direction -- an item that is
-`pub` for no reason at all. That is not a per-item question (there are ~15k of
-them), so it is a whole-tree count instead: `pub_items` in metrics/ratchet.json,
+`pub` for no reason at all. That is not a per-item question (there are
+thousands), so it is a whole-tree count instead: `pub_items` in metrics/ratchet.json,
 the size of the crate's externally reachable surface, measured there because it
 is a source needle like every other thing that file counts. The two numbers
 together are the boundary: `test_reached_pub` is the part of it that is
-*earned*, and today that is 672 of 15,309.
+*earned*.
 
 Usage: visibility-ledger.py [--check]
   --check   regenerate and diff against the committed ledger; exit 1 on drift
