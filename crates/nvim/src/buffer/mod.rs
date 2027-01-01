@@ -77,10 +77,7 @@ use crate::normal::end_visual_mode;
 use crate::option::shortmess;
 use crate::os::libc::uint32_t;
 use crate::syntax::reset_synblock;
-use crate::types::{
-    BfaFlags, BlnFlags, Buffer, BufferRef, DoBufAction, DoBufStart, ExArg, Failed, GetFileFlags,
-    LineNr,
-};
+use crate::types::{BfaFlags, BlnFlags, Buffer, BufferRef, ExArg, Failed, GetFileFlags, LineNr};
 use crate::window::{check_colorcolumn, close_windows, window_layout_lock, window_layout_unlock};
 use crate::winlayer::graph::leave_curbuf;
 use crate::winlayer::{Buf, Win, buffers_back, first_buffer, last_buffer};
@@ -120,17 +117,6 @@ pub const BLN_NEW: BlnFlags = 8;
 pub const BLN_DUMMY: BlnFlags = 4;
 pub const BLN_LISTED: BlnFlags = 2;
 pub const BLN_CURBUF: BlnFlags = 1;
-pub const DOBUF_WIPE: DoBufAction = 4;
-pub const DOBUF_DEL: DoBufAction = 3;
-pub const DOBUF_UNLOAD: DoBufAction = 2;
-pub const DOBUF_SPLIT: DoBufAction = 1;
-pub const DOBUF_GOTO: DoBufAction = 0;
-pub const DOBUF_MOD: DoBufStart = 3;
-pub const DOBUF_FIRST: DoBufStart = 1;
-pub const DOBUF_CURRENT: DoBufStart = 0;
-pub type DoBufFlags = ::core::ffi::c_int;
-pub const DOBUF_SKIPHELP: DoBufFlags = 4;
-pub const DOBUF_FORCEIT: DoBufFlags = 1;
 pub const BFA_IGNORE_ABORT: BfaFlags = 8;
 pub const BFA_KEEP_UNDO: BfaFlags = 4;
 pub const BFA_WIPE: BfaFlags = 2;
@@ -277,7 +263,6 @@ pub fn buf_valid(buffer: BufId) -> bool {
 /// null -- "the UI has never been told one".
 static LASTTITLE: GlobalCell<Option<XString>> = GlobalCell::new(None);
 static LASTICON: GlobalCell<Option<XString>> = GlobalCell::new(None);
-pub(crate) const DOBUF_LAST: DoBufStart = 2;
 
 /// The buffer's running total of one kind of extmark metadata, kept at the
 /// root of its marktree. `buffer.h` had this as a `static inline`.

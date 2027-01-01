@@ -12,6 +12,7 @@
 
 use crate::arglist::ArgListId;
 use crate::buffer::BLN_LISTED;
+use crate::buffer::BufAction;
 use crate::cstr;
 use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};
 use crate::guard::Suppress;
@@ -151,7 +152,7 @@ pub(crate) fn read_stdin() {
             return;
         };
         let initial_buf_handle: Handle = Buf::current().handle();
-        set_curbuf(stdin_buf, 0, false);
+        set_curbuf(stdin_buf, BufAction::Goto, false);
         let flags = ReadFlags::NEW | ReadFlags::STDIN;
         if has_stdin() {
             let _ = readfile_named(

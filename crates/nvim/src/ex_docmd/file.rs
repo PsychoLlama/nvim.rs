@@ -2,9 +2,9 @@
 //! recovering, and the buffer list.
 #![forbid(unsafe_code)]
 
+use crate::buffer::BufTarget;
 use crate::buffer::buf_hide;
 use crate::buffer::goto_buffer;
-use crate::buffer::{DOBUF_CURRENT, DOBUF_FIRST, DOBUF_LAST, DOBUF_MOD};
 use crate::ex_cmds::do_bang;
 use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};
 use crate::ex_cmds2::CheckFlags;
@@ -94,9 +94,9 @@ pub(crate) fn ex_buffer(excmd: &mut ExArg) {
         return;
     }
     if excmd.addr_count == 0 {
-        goto_buffer(excmd, DOBUF_CURRENT, FORWARD as c_int, 0);
+        goto_buffer(excmd, BufTarget::CURRENT);
     } else {
-        goto_buffer(excmd, DOBUF_FIRST, FORWARD as c_int, excmd.number2);
+        goto_buffer(excmd, BufTarget::of_count(excmd.number2));
     }
     run_ecmd_cmd(excmd);
 }
@@ -110,31 +110,31 @@ fn run_ecmd_cmd(excmd: &mut ExArg) {
 
 /// `:bmodified`.
 pub(crate) fn ex_bmodified(excmd: &mut ExArg) {
-    goto_buffer(excmd, DOBUF_MOD, FORWARD as c_int, excmd.number2);
+    goto_buffer(excmd, BufTarget::NextModified(excmd.number2));
     run_ecmd_cmd(excmd);
 }
 
 /// `:bnext`.
 pub(crate) fn ex_bnext(excmd: &mut ExArg) {
-    goto_buffer(excmd, DOBUF_CURRENT, FORWARD as c_int, excmd.number2);
+    goto_buffer(excmd, BufTarget::nth(FORWARD, excmd.number2));
     run_ecmd_cmd(excmd);
 }
 
 /// `:bprevious` and `:bNext`.
 pub(crate) fn ex_bprevious(excmd: &mut ExArg) {
-    goto_buffer(excmd, DOBUF_CURRENT, BACKWARD as c_int, excmd.number2);
+    goto_buffer(excmd, BufTarget::nth(BACKWARD, excmd.number2));
     run_ecmd_cmd(excmd);
 }
 
 /// `:brewind` and `:bfirst`.
 pub(crate) fn ex_brewind(excmd: &mut ExArg) {
-    goto_buffer(excmd, DOBUF_FIRST, FORWARD as c_int, 0);
+    goto_buffer(excmd, BufTarget::FIRST);
     run_ecmd_cmd(excmd);
 }
 
 /// `:blast`.
 pub(crate) fn ex_blast(excmd: &mut ExArg) {
-    goto_buffer(excmd, DOBUF_LAST, BACKWARD as c_int, 0);
+    goto_buffer(excmd, BufTarget::LAST);
     run_ecmd_cmd(excmd);
 }
 

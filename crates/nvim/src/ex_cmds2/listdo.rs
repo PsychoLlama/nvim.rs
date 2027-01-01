@@ -25,7 +25,7 @@ use super::{buffers, check_changed};
 use crate::arglist::{do_argfile, editing_arg_idx, wargcount};
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{au_event_disable, au_event_restore, fire_autocmds_for};
-use crate::buffer::DOBUF_FIRST;
+use crate::buffer::BufTarget;
 use crate::buffer::{BufFlags, buf_hide, goto_buffer};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::ex_cmds2::CheckFlags;
@@ -41,7 +41,6 @@ use crate::normal::do_check_scrollbind;
 use crate::optionstr::OptString;
 use crate::os::libc::size_t;
 use crate::quickfix::{ex_cc, ex_cnext, qf_get_cur_idx, qf_get_valid_size};
-use crate::search::FORWARD;
 use crate::types::{CmdIdx, Handle};
 use crate::types::{ExArg, Failed};
 use crate::window::SplitFlags;
@@ -206,7 +205,7 @@ fn listdo_walk(excmd: &mut ExArg, list: ListDo) {
             }
             buf = cur;
             if let Some(first) = buf {
-                goto_buffer(excmd, DOBUF_FIRST, FORWARD as c_int, first.handle().get());
+                goto_buffer(excmd, BufTarget::Number(first.handle().get()));
             }
         }
         ListDo::Quickfix { .. } => {
@@ -305,7 +304,7 @@ fn listdo_walk(excmd: &mut ExArg, list: ListDo) {
                 if !buffers().any(|bp| bp.handle() == Handle::new(next_fnum)) {
                     break;
                 }
-                goto_buffer(excmd, DOBUF_FIRST, FORWARD as c_int, next_fnum);
+                goto_buffer(excmd, BufTarget::Number(next_fnum));
                 // If autocommands took us elsewhere, quit here.
                 if Buf::current().handle() != Handle::new(next_fnum) {
                     break;

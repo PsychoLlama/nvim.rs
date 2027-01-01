@@ -13,9 +13,7 @@
 use crate::autocmd::apply_autocmds_win;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::fire_autocmds;
-use crate::buffer::DOBUF_DEL;
-use crate::buffer::DOBUF_UNLOAD;
-use crate::buffer::DOBUF_WIPE;
+use crate::buffer::Closing;
 use crate::buffer::buf_hide;
 use crate::ex_cmds2::CheckFlags;
 use crate::ex_cmds2::check_changed_any;
@@ -73,20 +71,20 @@ use crate::winlayer::{Buf, Win, WinId, first_tab, first_window, last_window, tab
 /// `:bdelete`, `:bwipeout` and `:bunload`.
 pub(crate) fn ex_bunload(excmd: &mut ExArg) {
     let idx = excmd.cmdidx;
-    let action = if idx == CmdIdx::bdelete {
-        DOBUF_DEL
+    let closing = if idx == CmdIdx::bdelete {
+        Closing::Delete
     } else if idx == CmdIdx::bwipeout {
-        DOBUF_WIPE
+        Closing::Wipe
     } else {
-        DOBUF_UNLOAD
-    } as c_int;
+        Closing::Unload
+    };
     excmd.errmsg = do_bufdel(
-        action,
+        closing,
         excmd.line.cstr_from(excmd.line.arg),
         excmd.addr_count,
         excmd.number1,
         excmd.number2,
-        c_int::from(excmd.forceit),
+        excmd.forceit,
     );
 }
 

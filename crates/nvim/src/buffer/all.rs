@@ -103,7 +103,7 @@ fn auto_write(buffer: Buf) -> Result<(), Failed> {
 /// Make `buffer` the current buffer, as `:buffer` does.
 fn goto_buf(buffer: Buf) {
     let update_jumplist = JOP_FLAGS.get() & OPT_JOP_FLAG_CLEAN == 0;
-    set_curbuf(buffer, DOBUF_GOTO, update_jumplist);
+    set_curbuf(buffer, BufAction::Goto, update_jumplist);
 }
 
 /// The swap-file dialogue's aftermath, when the user did not choose Quit.

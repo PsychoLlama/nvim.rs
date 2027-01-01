@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::buffer::Closing;
 use crate::syntax::reset_synblock;
 use crate::types::CmdIdx;
 use crate::types::ColNr;
@@ -284,11 +285,10 @@ pub(crate) fn close_last_tabpage_window(win: Win, free_buf: bool, prev_curtab: T
     true
 }
 
-/// Close the buffer of `win`, unloading it when `action` is `DOBUF_UNLOAD`
-/// (zero does nothing). `abort_if_last` is passed to `close_buffer()`.
+/// Close the buffer of `win`, then do what `closing` says. `abort_if_last` is passed to `close_buffer()`.
 ///
 /// Answers whether `close_buffer()` got to the end and unloaded the buffer.
-pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> bool {
+pub(crate) fn close_win_buffer(win: Win, closing: Closing, abort_if_last: bool) -> bool {
     let Some(buf) = win.buffer_or_none() else {
         return false;
     };
@@ -302,7 +302,7 @@ pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> 
     // Close the link to the buffer.
     let bufref = BufRef::of(Buf::current());
     win.set_w_locked(win.w_locked() + 1);
-    let retval = close_buffer(Some(win), buf, action, abort_if_last, true, true);
+    let retval = close_buffer(Some(win), buf, closing, abort_if_last, true, true);
     if win_valid_any_tab(win.id()) {
         win.set_w_locked(win.w_locked() - 1);
     }

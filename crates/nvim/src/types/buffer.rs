@@ -122,8 +122,6 @@ pub struct BufferRef {
     pub br_buf_free_count: ::core::ffi::c_int,
 }
 pub type DispTick = uint64_t;
-pub type DoBufAction = ::core::ffi::c_int;
-pub type DoBufStart = ::core::ffi::c_int;
 #[derive(Clone, Debug, Default)]
 pub struct FcsChars {
     pub stl: ScreenChar,

@@ -34,7 +34,7 @@ use memline::{
     B0_MAGIC_INT, B0_MAGIC_LONG, B0_MAGIC_SHORT, B0_UNAME_SIZE, BLOCK0_ID0, BLOCK0_ID1,
     ZeroBlockLayout,
 };
-use neovim::buffer::{BLN_LISTED, DOBUF_WIPE, buflist_new, close_buffer};
+use neovim::buffer::{BLN_LISTED, Closing, buflist_new, close_buffer};
 use neovim::memline::{Lines, ml_append_bytes, ml_close, ml_open, ml_open_file, ml_preserve};
 use neovim::memory::{XString, try_malloc};
 use neovim::option::vars::P_DIR;
@@ -172,14 +172,7 @@ impl Drop for Swapped {
         // a buffer left on the list is visible to every later case.
         unsafe {
             ml_close(Buf::new(self.buf), 1);
-            close_buffer(
-                None,
-                Buf::new(self.buf),
-                DOBUF_WIPE as c_int,
-                false,
-                false,
-                false,
-            );
+            close_buffer(None, Buf::new(self.buf), Closing::Wipe, false, false, false);
         }
         let _ = &self.sandbox;
     }

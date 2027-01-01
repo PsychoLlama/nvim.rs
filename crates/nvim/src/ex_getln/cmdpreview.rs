@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::buffer::{DOBUF_FIRST, DOBUF_GOTO};
+use crate::buffer::{BufAction, BufTarget};
 use crate::ex_docmd::{cmdmod_add_flags, cmdmod_set_split, cmdmod_set_tab};
 use crate::guard::{Allow, Suppress};
 use crate::option::defs::OptionSetFlags;
@@ -97,13 +97,8 @@ pub(crate) fn cmdpreview_open_win(cmdpreview_buf: Buf) -> Option<Win> {
     // Switch to the preview buffer. C's TRY_WRAP.
     let mut tstate: TryState = TryState::INIT;
     try_enter(&mut tstate);
-    let result = do_buffer(
-        DOBUF_GOTO,
-        DOBUF_FIRST,
-        FORWARD as ::core::ffi::c_int,
-        cmdpreview_buf.handle().get(),
-        0,
-    );
+    let target = BufTarget::Number(cmdpreview_buf.handle().get());
+    let result = do_buffer(BufAction::Goto, target, false);
     err.absorb(try_leave(&tstate));
 
     if err.is_set() || result.is_err() {

@@ -82,7 +82,7 @@ use crate::winlayer::{Buf, Win, buffers, first_buffer, tabs, windows, windows_in
 use core::ffi::{CStr, c_int};
 use i18n::gettext;
 
-use crate::buffer::{DOBUF_GOTO, DOBUF_UNLOAD};
+use crate::buffer::{BufAction, Closing};
 
 pub(crate) use listdo::ex_listdo;
 
@@ -478,7 +478,11 @@ pub(crate) fn check_changed_any(hidden: bool, unload: bool) -> bool {
     if culprit != Buf::current() {
         set_curbuf(
             culprit,
-            if unload { DOBUF_UNLOAD } else { DOBUF_GOTO } as c_int,
+            if unload {
+                BufAction::Close(Closing::Unload)
+            } else {
+                BufAction::Goto
+            },
             true,
         );
     }

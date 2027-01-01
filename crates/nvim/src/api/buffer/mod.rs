@@ -26,7 +26,6 @@ use crate::ops::get_region_bytecount;
 use crate::option::vars::{P_ACD, p_acd};
 use crate::os::libc::{size_t, uint64_t};
 use crate::pos::{MAXCOL, MAXLNUM};
-use crate::search::FORWARD;
 use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
 use crate::types::{

@@ -13,7 +13,7 @@
 
 use crate::autocmd::apply_autocmds_win;
 use crate::autocmd::defs::AutoEvent;
-use crate::buffer::DOBUF_UNLOAD;
+use crate::buffer::Closing as BufClosing;
 use crate::types::CmdIdx;
 use core::ffi::c_int;
 use std::ffi::CString;
@@ -183,8 +183,12 @@ impl Closing {
     /// tab page entered, the window or its only sibling closed.
     fn release_buffer(&self, win: Win) -> Result<(), NotClosed> {
         let bufref = BufRef::of_opt(win.buffer_or_none());
-        let action = if self.free_buf { DOBUF_UNLOAD } else { 0 };
-        close_win_buffer(win, action, true);
+        let closing = if self.free_buf {
+            BufClosing::Unload
+        } else {
+            BufClosing::Hide
+        };
+        close_win_buffer(win, closing, true);
 
         if valid_win(win.id()).is_some()
             && win.buffer_or_none().is_none()
@@ -633,8 +637,12 @@ fn close_in_tab(win: Win, free_buf: bool, tabpage: TabPage, force: bool) -> Resu
     let bufref = BufRef::of_opt(win.buffer_or_none());
     if let Some(buf) = win.buffer_or_none() {
         // Close the link to the buffer.
-        let action = if free_buf { DOBUF_UNLOAD } else { 0 };
-        close_buffer(Some(win), buf, action, false, true, true);
+        let closing = if free_buf {
+            BufClosing::Unload
+        } else {
+            BufClosing::Hide
+        };
+        close_buffer(Some(win), buf, closing, false, true, true);
     }
     let keep_open = Stopped::KeepOpen { bufref };
 

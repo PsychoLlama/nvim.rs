@@ -27,9 +27,9 @@ use crate::autocmd::{
     au_event_disable, au_event_restore, block_autocmds, fire_autocmds_for, unblock_autocmds,
 };
 use crate::buffer::{
-    BCO_ENTER, BCO_NOHELP, BLN_DUMMY, BLN_NOOPT, DOBUF_UNLOAD, DOBUF_WIPE, GETF_SETMARK,
-    GETF_SWITCH, buf_is_help, buf_is_normal, buf_is_quickfix, buflist_getfile, close_buffer,
-    do_modelines, find_buf, no_write_message, wipe_buffer,
+    BCO_ENTER, BCO_NOHELP, BLN_DUMMY, BLN_NOOPT, Closing, GETF_SETMARK, GETF_SWITCH, buf_is_help,
+    buf_is_normal, buf_is_quickfix, buflist_getfile, close_buffer, do_modelines, find_buf,
+    no_write_message, wipe_buffer,
 };
 use crate::change::changed_lines;
 use crate::charset::getdigits_int_at;

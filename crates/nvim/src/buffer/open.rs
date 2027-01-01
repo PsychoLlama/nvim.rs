@@ -457,7 +457,14 @@ fn detect_directory_filetype(old_curbuf: BufRef) -> Result<(), Failed> {
 /// There MUST be a memfile, otherwise we can't do anything.  If we can't
 /// create one for the current buffer, take another buffer.
 fn no_memfile(old_tw: OptInt) -> Result<(), Failed> {
-    close_buffer(Some(Win::current()), Buf::current(), 0, false, false, false);
+    close_buffer(
+        Some(Win::current()),
+        Buf::current(),
+        Closing::Hide,
+        false,
+        false,
+        false,
+    );
 
     leave_curbuf();
     if let Some(buf) = buffers().find(|b| b.ml().is_open()) {

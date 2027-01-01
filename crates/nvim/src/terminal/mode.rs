@@ -25,9 +25,8 @@
 
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{apply_autocmds, has_event};
-use crate::buffer::DOBUF_FIRST;
-use crate::buffer::DOBUF_WIPE;
 use crate::buffer::do_buffer;
+use crate::buffer::{BufAction, BufTarget, Closing};
 use crate::cursor::coladvance;
 use crate::cursor_shape::{SHAPE_CURSOR, parse_shape_opt};
 use crate::drawscreen::state::{CLEAR_CMDLINE, MUST_REDRAW, REDRAW_CMDLINE, REDRAW_MODE};
@@ -64,7 +63,6 @@ use super::refresh::{
 };
 use super::{Term, row_to_linenr, terminal_check_size, terminal_set_state, with_vt};
 use crate::optionstr::OptStringRef;
-use crate::search::FORWARD;
 
 /// One terminal-mode session, as the editor's state loop sees it.
 #[derive(Debug)]
@@ -318,7 +316,8 @@ pub(crate) fn terminal_enter() -> bool {
         let (close_cb, owner) = (s.term.read().opts.close_cb, s.term.read().opts.owner);
         close_cb.expect("every terminal's channel sets a close callback")(owner);
         if buf_handle != Handle::NONE {
-            let _ = do_buffer(DOBUF_WIPE, DOBUF_FIRST, FORWARD, buf_handle.get(), 1);
+            let target = BufTarget::Number(buf_handle.get());
+            let _ = do_buffer(BufAction::Close(Closing::Wipe), target, true);
         }
     }
     s.got_bsl_o

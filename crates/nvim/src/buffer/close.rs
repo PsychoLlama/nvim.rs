@@ -188,13 +188,13 @@ struct Disposition {
 }
 
 impl Disposition {
-    /// The `action` the caller asked for, forced further by `'bufhidden'` --
+    /// The `closing` the caller asked for, forced further by `'bufhidden'` --
     /// and forced all the way for a terminal buffer, which can only be wiped.
-    fn of(buffer: Buf, action: c_int) -> Self {
+    fn of(buffer: Buf, closing: Closing) -> Self {
         let mut it = Disposition {
-            unload: action != 0,
-            del: action == DOBUF_DEL || action == DOBUF_WIPE,
-            wipe: action == DOBUF_WIPE,
+            unload: closing >= Closing::Unload,
+            del: closing >= Closing::Delete,
+            wipe: closing == Closing::Wipe,
         };
         // The caller must take care of NOT deleting/freeing when 'bufhidden'
         // is "hide" (otherwise we could never free or delete a buffer).
@@ -267,12 +267,10 @@ pub fn buf_close_terminal(buffer: Buf) {
 // ---------------------------------------------------------------------------
 // Closing the link to a buffer
 
-/// Close the link between `win` and `buffer`, and act on `action` once no window
-/// is left showing it.
+/// Close the link between `win` and `buffer`, and do what `closing` says once no
+/// window is left showing it.
 ///
-/// `action` is 0 (the buffer becomes hidden), `DOBUF_UNLOAD`, `DOBUF_DEL`
-/// (also removed from the buffer list) or `DOBUF_WIPE` (really deleted);
-/// `'bufhidden'` can force any of them.  With `abort_if_last`, refuse when
+/// `'bufhidden'` can force more than `closing` asks for.  With `abort_if_last`, refuse when
 /// autocommands have left `win` the only window showing the buffer -- what
 /// `:quit` needs.  With `ignore_abort`, keep going even while `aborting()`.
 /// With `set_context`, remember `win`'s cursor in the buffer's file-position
@@ -289,12 +287,12 @@ pub fn buf_close_terminal(buffer: Buf) {
 pub fn close_buffer(
     win: Option<Win>,
     mut buffer: Buf,
-    action: c_int,
+    closing: Closing,
     abort_if_last: bool,
     ignore_abort: bool,
     set_context: bool,
 ) -> bool {
-    let mut how = Disposition::of(buffer, action);
+    let mut how = Disposition::of(buffer, closing);
     let win_id = win.map(Win::id);
     let is_curwin =
         Win::current_or_none().is_some_and(|wp| Some(wp.id()) == win_id && wp.w_buffer() == buffer);
@@ -790,7 +788,7 @@ pub fn wipe_buffer(buffer: Buf, aucmd: bool) {
     if !aucmd {
         block_autocmds();
     }
-    close_buffer(None, buffer, DOBUF_WIPE, false, true, false);
+    close_buffer(None, buffer, Closing::Wipe, false, true, false);
     if !aucmd {
         unblock_autocmds();
     }

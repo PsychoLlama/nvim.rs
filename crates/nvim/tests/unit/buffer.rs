@@ -14,10 +14,7 @@
 
 use std::ffi::c_int;
 
-use neovim::buffer::{
-    BLN_LISTED, DOBUF_DEL, DOBUF_UNLOAD, DOBUF_WIPE, buf_valid, buflist_findpat, buflist_new,
-    close_buffer,
-};
+use neovim::buffer::{BLN_LISTED, Closing, buf_valid, buflist_findpat, buflist_new, close_buffer};
 use neovim::types::{Buffer, LineNr};
 use neovim::winlayer::{Buf, BufId};
 
@@ -70,12 +67,12 @@ impl Buffers {
         buf
     }
 
-    /// `close_buffer(NULL, buf, action, 0, 0, 0)`.
-    fn close(&self, buffer: *mut Buffer, action: c_int) {
+    /// `close_buffer(NULL, buf, closing, 0, 0, 0)`.
+    fn close(&self, buffer: *mut Buffer, closing: Closing) {
         // SAFETY: a buffer this case opened and has not yet wiped, and a
         // null window -- the spec's own call.
-        unsafe { close_buffer(None, Buf::new(buffer), action, false, false, false) };
-        if action == DOBUF_WIPE as c_int {
+        unsafe { close_buffer(None, Buf::new(buffer), closing, false, false, false) };
+        if closing == Closing::Wipe {
             self.opened.borrow_mut().retain(|&b| b != buffer);
         }
     }
@@ -114,16 +111,7 @@ impl Drop for Buffers {
         for buf in self.opened.borrow_mut().drain(..) {
             // SAFETY: a buffer this case opened; wiping it is what the spec
             // did at the end of every case that could.
-            unsafe {
-                close_buffer(
-                    None,
-                    Buf::new(buf),
-                    DOBUF_WIPE as c_int,
-                    false,
-                    false,
-                    false,
-                )
-            };
+            unsafe { close_buffer(None, Buf::new(buf), Closing::Wipe, false, false, false) };
         }
     }
 }
@@ -144,13 +132,13 @@ fn an_open_buffer_is_valid() {
     assert!(bufs.valid(buf));
 }
 
-/// Hiding a buffer (action 0) leaves it in the list.
+/// Hiding a buffer leaves it in the list.
 #[test]
 fn a_hidden_buffer_is_still_valid() {
     let bufs = Buffers::new("valid-hidden");
     let buf = bufs.open(PATH1);
     let id = bufs.id(buf);
-    bufs.close(buf, 0);
+    bufs.close(buf, Closing::Hide);
     assert!(bufs.valid(id));
 }
 
@@ -160,7 +148,7 @@ fn an_unloaded_buffer_is_still_valid() {
     let bufs = Buffers::new("valid-unloaded");
     let buf = bufs.open(PATH1);
     let id = bufs.id(buf);
-    bufs.close(buf, DOBUF_UNLOAD as c_int);
+    bufs.close(buf, Closing::Unload);
     assert!(bufs.valid(id));
 }
 
@@ -171,7 +159,7 @@ fn a_wiped_buffer_is_not_valid() {
     let bufs = Buffers::new("valid-wiped");
     let buf = bufs.open(PATH1);
     let id = bufs.id(buf);
-    bufs.close(buf, DOBUF_WIPE as c_int);
+    bufs.close(buf, Closing::Wipe);
     assert!(!bufs.valid(id));
 }
 
@@ -211,7 +199,7 @@ fn a_match_at_the_end_beats_one_in_the_middle() {
 
     // With that one gone, and `file` now ending `path_test_file` while it
     // sits in the middle of `test_file_path`, the same rule picks buf3.
-    bufs.close(buf2, DOBUF_WIPE as c_int);
+    bufs.close(buf2, Closing::Wipe);
     bufs.open(PATH1);
     assert_eq!(bufs.findpat("file", ONLY_LISTED), bufs.handle(buf3));
 }
@@ -236,12 +224,12 @@ fn unlisted_buffers_are_searched_only_when_asked_for() {
     assert_eq!(bufs.findpat("_test_", ONLY_LISTED), handle3);
 
     // `:bdelete` unlists the buffer without wiping it.
-    bufs.close(buf3, DOBUF_DEL as c_int);
+    bufs.close(buf3, Closing::Delete);
     assert_eq!(bufs.findpat("_test_", ONLY_LISTED), -1);
     assert_eq!(bufs.findpat("_test_", ALLOW_UNLISTED), handle3);
 
     // Wiping takes it out of the list altogether.
-    bufs.close(buf3, DOBUF_WIPE as c_int);
+    bufs.close(buf3, Closing::Wipe);
     assert_eq!(bufs.findpat("_test_", ONLY_LISTED), -1);
     assert_eq!(bufs.findpat("_test_", ALLOW_UNLISTED), -1);
 }
@@ -260,14 +248,14 @@ fn a_listed_buffer_beats_a_better_unlisted_match() {
     assert_eq!(bufs.findpat("test", ONLY_LISTED), handle1);
 
     // Unlist buf1 and only buf2 is left among the listed.
-    bufs.close(buf1, DOBUF_DEL as c_int);
+    bufs.close(buf1, Closing::Delete);
     assert_eq!(bufs.findpat("test", ONLY_LISTED), handle2);
     // ... and allowing unlisted does not resurrect buf1, because the
     // unlisted pass only runs when the listed one found nothing.
     assert_eq!(bufs.findpat("test", ALLOW_UNLISTED), handle2);
 
     // With both unlisted, the better match wins again.
-    bufs.close(buf2, DOBUF_DEL as c_int);
+    bufs.close(buf2, Closing::Delete);
     assert_eq!(bufs.findpat("test", ALLOW_UNLISTED), handle1);
     assert_eq!(bufs.findpat("test", ONLY_LISTED), -1);
 }

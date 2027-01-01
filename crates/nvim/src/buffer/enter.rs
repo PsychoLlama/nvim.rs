@@ -123,12 +123,11 @@ fn reshorten_fnames() {
 // Leaving one buffer for another
 
 /// Make `buffer` the current buffer, closing the one being left as `action` says
-/// (`DOBUF_GOTO` frees or hides it, `DOBUF_SPLIT` leaves it alone, and
-/// `DOBUF_UNLOAD`/`DEL`/`WIPE` do what they say).
+/// ([`BufAction::Goto`] frees or hides it, [`BufAction::Split`] leaves it
+/// alone).
 ///
 /// With `update_jumplist` the position being left joins the jump list.
-pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
-    let unload = action == DOBUF_UNLOAD || action == DOBUF_DEL || action == DOBUF_WIPE;
+pub(crate) fn set_curbuf(buffer: Buf, action: BufAction, update_jumplist: bool) {
     let old_tw: OptInt = Buf::current().b_p_tw();
 
     if update_jumplist {
@@ -154,7 +153,7 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     if !fire(AutoEvent::BufLeave, Buf::current())
         || prevbufref.valid() && newbufref.valid() && !aborting()
     {
-        leave_prevbuf(prevbufref, action, unload);
+        leave_prevbuf(prevbufref, action);
     }
 
     // An autocommand may have deleted "buf", already entered it (e.g., when it
@@ -190,7 +189,7 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
 
 /// Close the windows and the buffer being left, if `BufLeave` has not already
 /// disposed of them.
-fn leave_prevbuf(prevbufref: BufRef, action: c_int, unload: bool) {
+fn leave_prevbuf(prevbufref: BufRef, action: BufAction) {
     // The caller's guard has just said `prevbuf` is still the buffer it was
     // -- either `BufLeave` ran nothing, or `bufref_valid` answered yes.
     let prevbuf = prevbufref
@@ -199,7 +198,7 @@ fn leave_prevbuf(prevbufref: BufRef, action: c_int, unload: bool) {
     if prevbuf == Win::current().w_buffer() {
         reset_synblock(Win::current());
     }
-    if unload {
+    if matches!(action, BufAction::Close(_)) {
         close_windows(prevbuf, false);
     }
     // `close_windows` fires `WinClosed` and `BufWinLeave`, so ask again.
@@ -214,12 +213,10 @@ fn leave_prevbuf(prevbufref: BufRef, action: c_int, unload: bool) {
     {
         sync_undo();
     }
-    let how = if unload {
-        action
-    } else if action == DOBUF_GOTO && !buf_hide(prevbuf) && !buf_is_changed(prevbuf) {
-        DOBUF_UNLOAD
-    } else {
-        0
+    let how = match action {
+        BufAction::Close(closing) => closing,
+        BufAction::Goto if !buf_hide(prevbuf) && !buf_is_changed(prevbuf) => Closing::Unload,
+        BufAction::Goto | BufAction::Split => Closing::Hide,
     };
     close_buffer(Win::current_or_none(), prevbuf, how, false, false, true);
 }

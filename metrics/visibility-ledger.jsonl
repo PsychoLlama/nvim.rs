@@ -8,9 +8,7 @@
 {"path":"neovim::api::private::converter::vim_to_object","kind":"fn","file":"crates/nvim/src/api/private/converter.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
 {"path":"neovim::arglist::split_one_arg","kind":"fn","file":"crates/nvim/src/arglist/mod.rs","tests":["crates/nvim/tests/unit/arglist.rs"]}
 {"path":"neovim::buffer::BLN_LISTED","kind":"const","file":"crates/nvim/src/buffer/mod.rs","tests":["crates/nvim/tests/unit/buffer.rs","crates/nvim/tests/unit/memline.rs"]}
-{"path":"neovim::buffer::DOBUF_DEL","kind":"const","file":"crates/nvim/src/buffer/mod.rs","tests":["crates/nvim/tests/unit/buffer.rs"]}
-{"path":"neovim::buffer::DOBUF_UNLOAD","kind":"const","file":"crates/nvim/src/buffer/mod.rs","tests":["crates/nvim/tests/unit/buffer.rs"]}
-{"path":"neovim::buffer::DOBUF_WIPE","kind":"const","file":"crates/nvim/src/buffer/mod.rs","tests":["crates/nvim/tests/unit/buffer.rs","crates/nvim/tests/unit/memline.rs"]}
+{"path":"neovim::buffer::Closing","kind":"enum","file":"crates/nvim/src/buffer/switch.rs","tests":["crates/nvim/tests/unit/buffer.rs","crates/nvim/tests/unit/memline.rs"]}
 {"path":"neovim::buffer::ScratchBuffer","kind":"struct","file":"crates/nvim/src/buffer/list.rs","tests":["crates/nvim/tests/unit/undo.rs"]}
 {"path":"neovim::buffer::buf_valid","kind":"fn","file":"crates/nvim/src/buffer/mod.rs","tests":["crates/nvim/tests/unit/buffer.rs"]}
 {"path":"neovim::buffer::buflist_findpat","kind":"fn","file":"crates/nvim/src/buffer/list.rs","tests":["crates/nvim/tests/unit/buffer.rs"]}

@@ -14,7 +14,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::buffer::{DOBUF_FIRST, DOBUF_GOTO, do_buffer};
+use crate::buffer::{BufAction, BufTarget, do_buffer};
 use crate::narrow::{as_index, float_as_int, len_as_int, number_as_int, number_as_lnum};
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use core::ffi::{c_int, c_uint};
@@ -32,7 +32,6 @@ use crate::r#move::textpos2screenpos;
 use crate::option::vars::{P_ACD, p_acd, p_ch};
 use crate::os::libc::{int64_t, size_t};
 use crate::pos::MAXCOL;
-use crate::search::FORWARD;
 use crate::types::{
     ApiString, Boolean, Error, FLOAT_ANCHOR_EAST, FLOAT_ANCHOR_SOUTH, FLOAT_RELATIVE_LASTSTATUS,
     FLOAT_RELATIVE_TABLINE, FLOAT_RELATIVE_WINDOW, Failed, Float, Integer, LineNr, Pos, WinConfig,
@@ -76,9 +75,8 @@ pub fn win_set_buf(win: Win, buffer: Buf) -> Result<(), Error> {
         if !switch.same_win() {
             P_ACD.set(false);
         }
-        let (goto, first, fwd) = (DOBUF_GOTO, DOBUF_FIRST, FORWARD as c_int);
-        let nr = buffer.handle();
-        let _ = do_buffer(goto, first, fwd, nr.get(), 0);
+        let target = BufTarget::Number(buffer.handle().get());
+        let _ = do_buffer(BufAction::Goto, target, false);
         if !switch.same_win() {
             P_ACD.set(save_acd);
         }

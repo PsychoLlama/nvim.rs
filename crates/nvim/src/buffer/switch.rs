@@ -21,8 +21,9 @@
 use crate::ex_cmds::EcmdFlags;
 use crate::ex_cmds::newlnum;
 use crate::narrow::as_index;
+use crate::search::BACKWARD;
 use crate::semsg;
-use crate::types::CmdIdx;
+use crate::types::Direction;
 use crate::types::Handle;
 use crate::window::SplitFlags;
 use core::ffi::{CStr, c_int, c_ulong};
@@ -127,39 +128,114 @@ fn confirming() -> bool {
 // ---------------------------------------------------------------------------
 // The `:buffer` family's entry points
 
-/// Go to another buffer, handling the result of the ATTENTION dialog.
-pub fn goto_buffer(excmd: &mut ExArg, start: c_int, dir: c_int, count: c_int) {
-    let save_sea = SWAP_EXISTS_ACTION.get();
-    // SAFETY: the caller's promise -- a live command, whose `cmd` is a
-    // NUL-terminated pointer into the command line.
-    let (cmdidx, split) = (excmd.cmdidx, excmd.line.byte_at(excmd.line.cmd) == b's');
-    // SAFETY: as above.
-    let forceit = excmd.forceit;
+/// What becomes of a buffer no window shows any more. Each does what the one
+/// before it does, and more.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Closing {
+    /// It stays loaded, hidden.
+    Hide,
+    /// Its text goes; its name and options stay.
+    Unload,
+    /// It also leaves the buffer list.
+    Delete,
+    /// Nothing of it stays.
+    Wipe,
+}
 
-    let skip_help_buf = matches!(
-        cmdidx,
-        CmdIdx::bnext
-            | CmdIdx::sbnext
-            | CmdIdx::bNext
-            | CmdIdx::bprevious
-            | CmdIdx::sbNext
-            | CmdIdx::sbprevious
-    );
+/// What [`do_buffer`] does with the buffer it is given.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BufAction {
+    /// Show it in the current window.
+    Goto,
+    /// Show it in a new window.
+    Split,
+    /// Close it, and every window showing it.
+    Close(Closing),
+}
+
+/// Which buffer a command means.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BufTarget {
+    /// The one with this number.
+    Number(c_int),
+    /// The one `count` listed buffers away from `from`, or the nearest listed
+    /// one when `count` is zero.
+    Step {
+        from: StepFrom,
+        dir: Direction,
+        count: c_int,
+        /// Pass over help buffers -- or, from a help buffer, all others.
+        skip_help: bool,
+    },
+    /// The `count`th modified one after the current.
+    NextModified(c_int),
+}
+
+/// Where a [`BufTarget::Step`] starts counting.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StepFrom {
+    First,
+    Current,
+    Last,
+}
+
+impl BufTarget {
+    /// The current buffer, or the next listed one when it is not listed.
+    pub(crate) const CURRENT: Self = Self::listed(StepFrom::Current, FORWARD);
+
+    /// The first listed buffer.
+    pub(crate) const FIRST: Self = Self::listed(StepFrom::First, FORWARD);
+
+    /// The last listed buffer.
+    pub(crate) const LAST: Self = Self::listed(StepFrom::Last, BACKWARD);
+
+    const fn listed(from: StepFrom, dir: Direction) -> Self {
+        Self::Step {
+            from,
+            dir,
+            count: 0,
+            skip_help: false,
+        }
+    }
+
+    /// The buffer a count names: number `count`, or the first listed buffer
+    /// for zero.
+    pub(crate) fn of_count(count: c_int) -> Self {
+        if count == 0 {
+            Self::FIRST
+        } else {
+            Self::Number(count)
+        }
+    }
+
+    /// The `count`th listed buffer in direction `dir`, as `:bnext` and
+    /// `:bprevious` count.
+    pub(crate) fn nth(dir: Direction, count: c_int) -> Self {
+        Self::Step {
+            from: StepFrom::Current,
+            dir,
+            count,
+            skip_help: true,
+        }
+    }
+}
+
+/// Go to another buffer, handling the result of the ATTENTION dialog.
+pub(crate) fn goto_buffer(excmd: &mut ExArg, target: BufTarget) {
+    let save_sea = SWAP_EXISTS_ACTION.get();
+    let split = excmd.line.byte_at(excmd.line.cmd) == b's';
 
     let old_curbuf = BufRef::of(Buf::current());
 
     if SWAP_EXISTS_ACTION.get() == SEA_NONE {
         SWAP_EXISTS_ACTION.set(SEA_DIALOG);
     }
-    let action = if split { DOBUF_SPLIT } else { DOBUF_GOTO };
-    let skip = if skip_help_buf { DOBUF_SKIPHELP } else { 0 };
-    let _ = do_buffer_ext(
-        action,
-        start,
-        dir,
-        count,
-        forceit_flag(c_int::from(forceit)) | skip,
-    );
+    let action = if split {
+        BufAction::Split
+    } else {
+        BufAction::Goto
+    };
+    let _ = do_buffer(action, target, excmd.forceit);
 
     if SWAP_EXISTS_ACTION.get() == SEA_QUIT && split {
         // Reset the error state, so aborting() is false while the window
@@ -192,11 +268,10 @@ pub(crate) fn handle_swap_exists(old_curbuf: Option<BufRef>) {
         // empty buffer.
         SWAP_EXISTS_ACTION.set(SEA_NONE); // don't want it again
         SWAP_EXISTS_DID_QUIT.set(true);
-        let unload = DOBUF_UNLOAD;
         close_buffer(
             Some(Win::current()),
             Buf::current(),
-            unload,
+            Closing::Unload,
             false,
             false,
             true,
@@ -242,15 +317,14 @@ pub(crate) fn handle_swap_exists(old_curbuf: Option<BufRef>) {
 /// form, answering an error message or `None`.
 ///
 /// `addr_count` 0 is the current buffer, 1 is `end_bnr` followed by whatever
-/// `arg` names, and 2 is the range `start_bnr` to `end_bnr`;  `command` is
-/// `DOBUF_UNLOAD`, `DOBUF_DEL` or `DOBUF_WIPE`.
-pub fn do_bufdel(
-    command: c_int,
+/// `arg` names, and 2 is the range `start_bnr` to `end_bnr`.
+pub(crate) fn do_bufdel(
+    closing: Closing,
     arg: &CStr,
     addr_count: c_int,
     start_bnr: c_int,
     end_bnr: c_int,
-    forceit: c_int,
+    forceit: bool,
 ) -> Option<CString> {
     let text = arg.to_bytes();
     let mut at = 0;
@@ -258,13 +332,7 @@ pub fn do_bufdel(
     let mut deleted = 0; // number of buffers deleted
 
     if addr_count == 0 {
-        let _ = do_buffer_ext(
-            command,
-            DOBUF_CURRENT,
-            FORWARD as c_int,
-            0,
-            forceit_flag(forceit),
-        );
+        let _ = do_buffer(BufAction::Close(closing), BufTarget::CURRENT, forceit);
         return None;
     }
 
@@ -284,7 +352,7 @@ pub fn do_bufdel(
         // which may then also be deleted, etc.
         if bnr == Buf::current().handle().get() {
             do_current = bnr;
-        } else if delete_one(command, bnr, forceit) {
+        } else if delete_one(closing, bnr, forceit) {
             deleted += 1;
         }
 
@@ -306,7 +374,7 @@ pub fn do_bufdel(
                 let len = skip::to_white_esc(&text[at..]);
                 let rest = CStr::from_bytes_until_nul(&arg.to_bytes_with_nul()[at..])
                     .expect("a tail of a terminated string");
-                let unlisted = command == DOBUF_WIPE;
+                let unlisted = closing == Closing::Wipe;
                 let Ok(found) = buflist_findpat_prefix(rest, len, unlisted, false, false) else {
                     break; // failed
                 };
@@ -316,47 +384,42 @@ pub fn do_bufdel(
         }
         os_breakcheck();
     }
-    if !GOT_INT.get() && do_current != 0 && delete_one(command, do_current, forceit) {
+    if !GOT_INT.get() && do_current != 0 && delete_one(closing, do_current, forceit) {
         deleted += 1;
     }
 
     if deleted == 0 {
-        return owned_err(match command {
-            c if c == DOBUF_UNLOAD => c"E515: No buffers were unloaded",
-            c if c == DOBUF_DEL => c"E516: No buffers were deleted",
-            _ => c"E517: No buffers were wiped out",
+        return owned_err(match closing {
+            Closing::Hide | Closing::Unload => c"E515: No buffers were unloaded",
+            Closing::Delete => c"E516: No buffers were deleted",
+            Closing::Wipe => c"E517: No buffers were wiped out",
         });
     }
     if OptInt::from(deleted) >= p_report() {
-        match command {
-            c if c == DOBUF_UNLOAD => {
+        match closing {
+            Closing::Hide | Closing::Unload => {
                 report_count(c"%d buffer unloaded", c"%d buffers unloaded", deleted);
             }
-            c if c == DOBUF_DEL => {
+            Closing::Delete => {
                 report_count(c"%d buffer deleted", c"%d buffers deleted", deleted);
             }
-            _ => report_count(c"%d buffer wiped out", c"%d buffers wiped out", deleted),
+            Closing::Wipe => report_count(c"%d buffer wiped out", c"%d buffers wiped out", deleted),
         }
     }
     None
 }
 
-fn forceit_flag(forceit: c_int) -> c_int {
-    if forceit != 0 { DOBUF_FORCEIT } else { 0 }
-}
-
 /// One step of [`do_bufdel`]: delete buffer number `bnr`.
-fn delete_one(command: c_int, bnr: c_int, forceit: c_int) -> bool {
-    let start = DOBUF_FIRST;
-    do_buffer_ext(command, start, FORWARD as c_int, bnr, forceit_flag(forceit)).is_ok()
+fn delete_one(closing: Closing, bnr: c_int, forceit: bool) -> bool {
+    do_buffer(BufAction::Close(closing), BufTarget::of_count(bnr), forceit).is_ok()
 }
 
 /// Make the current buffer empty, for when it is wiped out and it is the last
 /// one.
-fn empty_curbuf(close_others: bool, forceit: c_int, action: c_int) -> Result<(), Failed> {
+fn empty_curbuf(close_others: bool, forceit: bool, closing: Closing) -> Result<(), Failed> {
     let buf = Buf::current();
 
-    if action == DOBUF_UNLOAD {
+    if closing == Closing::Unload {
         err(c"E90: Cannot unload last buffer");
         return Err(Failed);
     }
@@ -378,7 +441,7 @@ fn empty_curbuf(close_others: bool, forceit: c_int, action: c_int) -> Result<(),
 
     setpcmark();
     let one = newlnum::ONE as LineNr;
-    let flags = EcmdFlags::FORCEIT.when(forceit != 0);
+    let flags = EcmdFlags::FORCEIT.when(forceit);
     let retval = edit_file(0, None, one, flags, Win::current());
 
     // do_ecmd() may create a new buffer, then we have to delete the old one.
@@ -388,7 +451,7 @@ fn empty_curbuf(close_others: bool, forceit: c_int, action: c_int) -> Result<(),
         .get()
         .filter(|b| b.raw() != Buf::current_raw() && b.b_nwindows() == 0)
     {
-        close_buffer(None, old, action, false, false, false);
+        close_buffer(None, old, closing, false, false, false);
     }
 
     if !close_others {
@@ -404,26 +467,17 @@ fn empty_curbuf(close_others: bool, forceit: c_int, action: c_int) -> Result<(),
 // ---------------------------------------------------------------------------
 // The command itself
 
-/// The commands for the buffer list.  `action` is `DOBUF_GOTO`/`DOBUF_SPLIT`
-/// or one of `DOBUF_UNLOAD`/`DEL`/`WIPE`; `start` says where counting begins
-/// (`DOBUF_CURRENT`/`FIRST`/`LAST`/`MOD`); `dir` is `FORWARD` or `BACKWARD`;
-/// `count` is a buffer number or a number of buffers.
-fn do_buffer_ext(
-    action: c_int,
-    start: c_int,
-    dir: c_int,
-    count: c_int,
-    flags: c_int,
-) -> Result<(), Failed> {
+/// The commands for the buffer list: do `action` with the buffer `target`
+/// names. `forceit` is the command's `!`.
+pub(crate) fn do_buffer(action: BufAction, target: BufTarget, forceit: bool) -> Result<(), Failed> {
     let mut update_jumplist = true;
-    let unload = action == DOBUF_UNLOAD || action == DOBUF_DEL || action == DOBUF_WIPE;
-    let forceit = flags & DOBUF_FORCEIT != 0;
+    let unload = matches!(action, BufAction::Close(_));
 
-    let Some(buf) = locate(start, dir, count, flags, unload) else {
+    let Some(buf) = locate(target, unload) else {
         return Err(Failed);
     };
 
-    if action == DOBUF_GOTO
+    if action == BufAction::Goto
         && buf.raw() != Buf::current_raw()
         && check_can_set_curbuf_forceit(forceit).is_err()
     {
@@ -431,35 +485,37 @@ fn do_buffer_ext(
         return Err(Failed);
     }
 
-    if (action == DOBUF_GOTO || action == DOBUF_SPLIT) && buf.b_flags().has(BufFlags::DUMMY) {
+    if !unload && buf.b_flags().has(BufFlags::DUMMY) {
         // disallow navigating to the dummy buffer
-        err_nobufnr(count.into());
+        err_nobufnr(buf.handle().get().into());
         return Err(Failed);
     }
 
     // delete buffer "buf" from memory and/or the list
-    let mut target = Some(buf);
-    if unload {
+    let mut shown = Some(buf);
+    if let BufAction::Close(closing) = action {
         // The retry from the window that still shows the buffer.
         let retry = || {
             // The answer is the retry's own: it has reported any failure.
-            let _ = do_buffer_ext(action, start, dir, count, flags);
+            let _ = do_buffer(action, target, forceit);
         };
-        match unload_buffer(buf, action, flags, &mut update_jumplist, retry) {
+        match unload_buffer(buf, closing, forceit, &mut update_jumplist, retry) {
             Unloaded::Done(rc) => return rc,
-            Unloaded::Replace(replacement) => target = replacement,
+            Unloaded::Replace(replacement) => shown = replacement,
         }
     }
 
-    let Some(buf) = target else {
+    let buf = match (shown, action) {
+        (Some(buf), _) => buf,
         // Autocommands must have wiped out all other buffers.  Only option now
         // is to make the current buffer empty.
-        return empty_curbuf(false, flags & DOBUF_FORCEIT, action);
+        (None, BufAction::Close(closing)) => return empty_curbuf(false, forceit, closing),
+        (None, _) => unreachable!("only closing a buffer takes it away"),
     };
 
     // make "buf" the current buffer
     // If 'switchbuf' is set jump to the window containing "buf".
-    if action == DOBUF_SPLIT && window_showing(buf) {
+    if action == BufAction::Split && window_showing(buf) {
         return Ok(());
     }
     // Whether splitting or not, don't open a closing buffer in more windows.
@@ -467,7 +523,7 @@ fn do_buffer_ext(
         err(E_CANNOT_SWITCH_TO_A_CLOSING_BUFFER);
         return Err(Failed);
     }
-    if action == DOBUF_SPLIT && split_window().is_err() {
+    if action == BufAction::Split && split_window().is_err() {
         return Err(Failed); // split window first
     }
 
@@ -477,7 +533,7 @@ fn do_buffer_ext(
     }
 
     // Check if the current buffer may be abandoned.
-    if action == DOBUF_GOTO && !can_abandon(Buf::current(), forceit) {
+    if action == BufAction::Goto && !can_abandon(Buf::current(), forceit) {
         if confirming() && p_write() {
             let bufref = BufRef::of(buf);
             ask_about_changes(Buf::current());
@@ -495,7 +551,7 @@ fn do_buffer_ext(
     // Go to the other buffer.
     set_curbuf(buf, action, update_jumplist);
 
-    if action == DOBUF_SPLIT {
+    if action == BufAction::Split {
         let win = Win::current(); // reset 'scrollbind' and 'cursorbind'
         win.set_wo_scb(false);
         win.set_wo_crb(false);
@@ -508,24 +564,25 @@ fn do_buffer_ext(
     Ok(())
 }
 
-/// Which buffer `start`/`dir`/`count` name, with the error already reported
-/// when there is none.
-fn locate(start: c_int, dir: c_int, count: c_int, flags: c_int, unload: bool) -> Option<Buf> {
-    let found = locate_arm(start, dir, count, flags, unload).ok()?;
+/// The buffer `target` names, with the error already reported when there is
+/// none.
+fn locate(target: BufTarget, unload: bool) -> Option<Buf> {
+    let found = locate_arm(target, unload).ok()?;
     if found.is_none() {
         // could not find it
-        if start == DOBUF_FIRST {
-            // don't warn when deleting
-            if !unload {
-                // The two `err_nobufnr` calls pass different widths -- an
-                // `int64_t` here and a plain `int` for the dummy buffer below;
-                // both are kept as upstream writes them.
-                err_nobufnr(int64_t::from(count));
+        match target {
+            BufTarget::Number(number) => {
+                // don't warn when deleting
+                if !unload {
+                    err_nobufnr(int64_t::from(number));
+                }
             }
-        } else if dir == FORWARD as c_int {
-            err(c"E87: Cannot go beyond last buffer");
-        } else {
-            err(c"E88: Cannot go before first buffer");
+            BufTarget::Step { dir: BACKWARD, .. } => {
+                err(c"E88: Cannot go before first buffer");
+            }
+            BufTarget::Step { .. } | BufTarget::NextModified(_) => {
+                err(c"E87: Cannot go beyond last buffer");
+            }
         }
     }
     found
@@ -536,57 +593,66 @@ fn locate(start: c_int, dir: c_int, count: c_int, flags: c_int, unload: bool) ->
 type Located = Result<Option<Buf>, ()>;
 
 /// The three ways [`locate`] can be asked for a buffer.
-fn locate_arm(start: c_int, dir: c_int, count: c_int, flags: c_int, unload: bool) -> Located {
-    let mut count = count;
-    let from = match start {
-        s if s == DOBUF_FIRST => first_buffer(),
-        // `DOBUF_LAST`, which c2rust dropped for want of a use.
-        2 => last_buffer(),
-        _ => Buf::current_or_none(),
-    };
+fn locate_arm(target: BufTarget, unload: bool) -> Located {
+    match target {
+        BufTarget::Number(number) => {
+            let wanted = Handle::new(number);
+            Ok(buffers().find(|b| b.handle() == wanted))
+        }
+        BufTarget::NextModified(count) => next_modified(count),
+        BufTarget::Step {
+            from,
+            dir,
+            count,
+            skip_help,
+        } => {
+            let from = match from {
+                StepFrom::First => first_buffer(),
+                StepFrom::Current => Buf::current_or_none(),
+                StepFrom::Last => last_buffer(),
+            };
+            from.map_or(Ok(None), |buf| {
+                step_to_listed(buf, dir, count, skip_help, unload)
+            })
+        }
+    }
+}
 
-    if start == DOBUF_MOD {
-        // find next modified buffer
-        let Some(mut buf) = from else {
-            return Ok(None);
-        };
-        while count > 0 {
-            count -= 1;
-            loop {
-                let Some(next) = buf.next().or_else(first_buffer) else {
-                    return Ok(None);
-                };
-                buf = next;
-                if buf == Buf::current() || buf_is_changed(buf) {
-                    break;
-                }
+/// The `count`th modified buffer after the current one, wrapping at the end of
+/// the list.
+fn next_modified(count: c_int) -> Located {
+    let Some(mut buf) = Buf::current_or_none() else {
+        return Ok(None);
+    };
+    for _ in 0..count {
+        loop {
+            let Some(next) = buf.next().or_else(first_buffer) else {
+                return Ok(None);
+            };
+            buf = next;
+            if buf == Buf::current() || buf_is_changed(buf) {
+                break;
             }
         }
-        if !buf_is_changed(buf) {
-            err(c"E84: No modified buffer found");
-            return Err(());
-        }
-        return Ok(Some(buf));
     }
-
-    if start == DOBUF_FIRST && count != 0 {
-        // find specified buffer number
-        let wanted = Handle::new(count);
-        return Ok(core::iter::successors(from, |b| b.next()).find(|b| b.handle() == wanted));
+    if !buf_is_changed(buf) {
+        err(c"E84: No modified buffer found");
+        return Err(());
     }
-
-    match from {
-        None => Ok(None),
-        Some(buf) => step_to_listed(buf, dir, count, flags, unload),
-    }
+    Ok(Some(buf))
 }
 
 /// Step `count` listed buffers away from `buffer`, wrapping at either end of the
 /// list -- what `:bnext`, `:bprevious` and a bare `:buffer` do.
-fn step_to_listed(buffer: Buf, dir: c_int, count: c_int, flags: c_int, unload: bool) -> Located {
+fn step_to_listed(
+    buffer: Buf,
+    dir: Direction,
+    count: c_int,
+    skip_help: bool,
+    unload: bool,
+) -> Located {
     let mut buffer = buffer;
     let mut count = count;
-    let skip_help = flags & DOBUF_SKIPHELP != 0;
     let help_only = skip_help && buffer.b_help();
 
     // remember the buffer where we start, we come back there when all buffers
@@ -604,7 +670,7 @@ fn step_to_listed(buffer: Buf, dir: c_int, count: c_int, flags: c_int, unload: b
         if bp.is_none() {
             bp = Some(buffer);
         }
-        let step = if dir == FORWARD as c_int {
+        let step = if dir == FORWARD {
             buffer.next().or_else(first_buffer)
         } else {
             buffer.prev().or_else(last_buffer)
@@ -633,7 +699,7 @@ fn step_to_listed(buffer: Buf, dir: c_int, count: c_int, flags: c_int, unload: b
     Ok(Some(buffer))
 }
 
-/// What the unload half of [`do_buffer_ext`] decided.
+/// What the unload half of [`do_buffer`] decided.
 #[derive(Debug)]
 enum Unloaded {
     /// The command is finished; this is its result.
@@ -648,8 +714,8 @@ enum Unloaded {
 /// when that still shows a buffer deleted from a floating one.
 fn unload_buffer(
     buffer: Buf,
-    action: c_int,
-    flags: c_int,
+    closing: Closing,
+    forceit: bool,
     update_jumplist: &mut bool,
     retry: impl FnOnce(),
 ) -> Unloaded {
@@ -660,11 +726,11 @@ fn unload_buffer(
 
     // When unloading or deleting a buffer that's already unloaded and
     // unlisted: fail silently.
-    if action != DOBUF_WIPE && !buffer.ml().is_open() && !buffer.b_p_bl() {
+    if closing != Closing::Wipe && !buffer.ml().is_open() && !buffer.b_p_bl() {
         return Unloaded::Done(Err(Failed));
     }
 
-    if let Some(rc) = refuse_unload(buffer, bufref, flags) {
+    if let Some(rc) = refuse_unload(buffer, bufref, forceit) {
         return Unloaded::Done(rc);
     }
 
@@ -678,8 +744,7 @@ fn unload_buffer(
     // If deleting the last (listed) buffer, make it empty.
     // The last (listed) buffer cannot be unloaded.
     if !buffers().any(|b| b.b_p_bl() && b != buffer) && buffer.raw() == Buf::current_raw() {
-        let forceit = flags & DOBUF_FORCEIT;
-        return Unloaded::Done(empty_curbuf(true, forceit, action));
+        return Unloaded::Done(empty_curbuf(true, forceit, closing));
     }
 
     // If the deleted buffer is the current one, close the current window
@@ -731,7 +796,7 @@ fn unload_buffer(
             .get()
             .filter(|b| b.raw() != Buf::current_raw() && b.b_nwindows() <= 0)
         {
-            close_buffer(None, gone, action, false, false, false);
+            close_buffer(None, gone, closing, false, false, false);
         }
         return Unloaded::Done(Ok(()));
     }
@@ -743,8 +808,8 @@ fn unload_buffer(
 ///
 /// `Some(FAIL)` means the caller must stop; the dialogs re-enter, so `bufref`
 /// re-validates `buf` after each.
-fn refuse_unload(buffer: Buf, bufref: BufRef, flags: c_int) -> Option<Result<(), Failed>> {
-    if flags & DOBUF_FORCEIT == 0 && buf_is_changed(buffer) {
+fn refuse_unload(buffer: Buf, bufref: BufRef, forceit: bool) -> Option<Result<(), Failed>> {
+    if !forceit && buf_is_changed(buffer) {
         if confirming() && p_write() {
             ask_about_changes(buffer);
             // Autocommand deleted buffer, oops! It's not changed now.  If it's
@@ -763,7 +828,7 @@ fn refuse_unload(buffer: Buf, bufref: BufRef, flags: c_int) -> Option<Result<(),
         }
     }
 
-    if flags & DOBUF_FORCEIT == 0 && buffer.terminal().is_some() && buf_terminal_running(buffer) {
+    if !forceit && buffer.terminal().is_some() && buf_terminal_running(buffer) {
         if confirming() {
             if !dialog_close_terminal(buffer) {
                 return Some(Err(Failed));
@@ -924,15 +989,4 @@ fn err_fname(buffer: Buf) {
     let name = msg_cstr_opt(held.name.shown()).to_string();
     drop(held);
     semsg!("E89: {name} will be killed (add ! to override)");
-}
-
-/// [`do_buffer_ext`] with just the `forceit` flag.
-pub fn do_buffer(
-    action: c_int,
-    start: c_int,
-    dir: c_int,
-    count: c_int,
-    forceit: c_int,
-) -> Result<(), Failed> {
-    do_buffer_ext(action, start, dir, count, forceit_flag(forceit))
 }

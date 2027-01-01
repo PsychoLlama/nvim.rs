@@ -18,7 +18,7 @@ use crate::buffer::BCO_ENTER;
 use crate::buffer::BLN_CURBUF;
 use crate::buffer::BLN_LISTED;
 use crate::buffer::BLN_NOCURWIN;
-use crate::buffer::DOBUF_UNLOAD;
+use crate::buffer::Closing;
 use crate::ex_cmds::EcmdFlags;
 use crate::ex_cmds::newlnum;
 use crate::message_fmt::msg_cstr;
@@ -242,12 +242,16 @@ fn leave_for_buffer(
     // Close the link to the current buffer.  This may set
     // curwin->w_buffer to NULL.
     u_sync(false);
-    let mode = if unload { DOBUF_UNLOAD } else { 0 };
+    let closing = if unload {
+        Closing::Unload
+    } else {
+        Closing::Hide
+    };
     let set_context = oldwin.is_some();
     close_buffer(
         Some(Win::current()),
         Buf::current(),
-        mode,
+        closing,
         false,
         false,
         set_context,

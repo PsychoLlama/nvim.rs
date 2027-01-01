@@ -9,9 +9,7 @@
 
 use super::*;
 use crate::api::private::helpers::{api_try, scope_vars};
-use crate::buffer::DOBUF_FIRST;
-use crate::buffer::DOBUF_UNLOAD;
-use crate::buffer::DOBUF_WIPE;
+use crate::buffer::{BufAction, BufTarget, Closing};
 use crate::guard::Suppress;
 use crate::path::fix_fname;
 use crate::types::Failed;
@@ -134,17 +132,13 @@ pub fn nvim_buf_delete(buf: BufferHandle, opts: &mut KeyDict_buf_delete) -> Resu
     let b = find_buffer_by_handle(buf)?.expect("a resolved handle names a live buffer");
     let force: bool = opts.force.unwrap_or(false);
     let unload: bool = opts.unload.unwrap_or(false);
-    let result: Result<(), Failed> = do_buffer(
-        if ::core::ffi::c_int::from(unload) != 0 {
-            DOBUF_UNLOAD
-        } else {
-            DOBUF_WIPE
-        },
-        DOBUF_FIRST,
-        FORWARD as ::core::ffi::c_int,
-        b.handle().get(),
-        ::core::ffi::c_int::from(force),
-    );
+    let closing = if unload {
+        Closing::Unload
+    } else {
+        Closing::Wipe
+    };
+    let target = BufTarget::Number(b.handle().get());
+    let result = do_buffer(BufAction::Close(closing), target, force);
     if result.is_err() {
         return Err(Error::exception(c"Failed to unload buffer."));
     }

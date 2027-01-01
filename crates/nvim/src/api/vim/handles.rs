@@ -16,8 +16,7 @@ use crate::buffer::BCO_NOHELP;
 use crate::buffer::BLN_LISTED;
 use crate::buffer::BLN_NEW;
 use crate::buffer::BLN_NOOPT;
-use crate::buffer::DOBUF_FIRST;
-use crate::buffer::DOBUF_GOTO;
+use crate::buffer::{BufAction, BufTarget};
 use crate::option::defs::OptionSetFlags;
 
 use crate::buffer::BufRef;
@@ -43,15 +42,9 @@ pub fn nvim_set_current_buf(buf: BufferHandle) -> Result<(), Error> {
     let Some(b) = find_buffer_by_handle(buf)? else {
         return Ok(());
     };
-    let handle = b.handle();
+    let target = BufTarget::Number(b.handle().get());
     api_try(|| {
-        let _ = do_buffer(
-            DOBUF_GOTO,
-            DOBUF_FIRST,
-            FORWARD as ::core::ffi::c_int,
-            handle.get(),
-            0 as ::core::ffi::c_int,
-        );
+        let _ = do_buffer(BufAction::Goto, target, false);
     })?;
     Ok(())
 }
