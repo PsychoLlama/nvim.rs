@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::cmdexpand::defs::Candidate;
+use crate::cmdexpand::defs::Detail;
 use crate::input::typeahead;
 use crate::memory::XString;
 use crate::option::defs::OptionSetFlags;
@@ -216,35 +217,35 @@ pub fn trigger_cursorhold() -> bool {
     state == MODE_NORMAL_BUSY || state & MODE_INSERT != 0
 }
 
-/// Completion source for `:autocmd`'s event argument: the augroup names
-/// first (when [`AUTOCMD_INCLUDE_GROUPS`] is set), then every event name.
-pub fn expand_get_event_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    let idx = ::core::ffi::c_int::try_from(idx).ok()?;
-    // `augroup_name` answers `None` once `idx` walks past the last group.
-    if let Some(name) = augroup_name(idx + 1) {
-        // Skip the group, but keep it in the numbering: the caller
-        // walks `idx` up until this answers `None`.
-        if !AUTOCMD_INCLUDE_GROUPS.get() || augroup_is_deleted(idx + 1) {
-            return Some(Candidate::Borrowed(c""));
-        }
-        return Some(Candidate::Owned(name.as_cstr().to_owned()));
-    }
-    let row = usize::try_from(idx - NEXT_AUGROUP_ID.get()).ok()?;
-    EVENT_NAMES
-        .get(row)
-        .map(|row| Candidate::Borrowed(row.name))
+/// What the event argument of `:autocmd` completes to.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct EventNames {
+    /// Whether a group name can still come first.
+    pub(super) groups: bool,
 }
 
-/// Completion source for an 'eventignore' item: every event name, or --
-/// for 'eventignorewin' (`win`) -- only the window-local ones.
-pub fn get_event_name_no_group(idx: usize, win: bool) -> Option<&'static CStr> {
-    if !win {
-        return EVENT_NAMES.get(idx).map(|row| row.name);
+/// Completion source for `:autocmd`'s event argument: the augroup names
+/// first, when one can be given, then every event name.
+pub fn expand_get_event_name(expand: &Expand) -> Vec<Candidate> {
+    let mut names = Vec::new();
+    if matches!(expand.detail, Detail::Events(EventNames { groups: true })) {
+        names.extend(
+            (1..)
+                .map_while(|id| Some((id, augroup_name(id)?)))
+                .filter(|&(id, _)| !augroup_is_deleted(id))
+                .map(|(_, name)| Candidate::Owned(name.as_cstr().to_owned())),
+        );
     }
+    names.extend(event_names(false).map(Candidate::Borrowed));
+    names
+}
+
+/// Every event name, or -- for 'eventignorewin' (`win`) -- only the
+/// window-local ones.
+pub fn event_names(win: bool) -> impl Iterator<Item = &'static CStr> {
     EVENT_NAMES
         .iter()
-        .filter(|row| row.win_local)
-        .nth(idx)
+        .filter(move |row| !win || row.win_local)
         .map(|row| row.name)
 }
 

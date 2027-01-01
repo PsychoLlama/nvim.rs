@@ -23,7 +23,6 @@
 //! | `SEARCH_PATH_VALID` | [`cache`]'s invalidate/validate pair, [`pack`] | [`cache`], [`pack`] |
 //! | `THREAD_SEARCH_PATH` | [`cache`], for the off-main-loop reader | [`search`] — **a `Mutex`, see below** |
 //! | `THREAD_SEARCH_PATH_VALID` | [`cache`], [`pack`] | [`cache`] |
-//! | `RUNTIME_EXPAND_FLAGS` | [`search`]'s `set_context_in_runtime_cmd` | [`expand`]'s `runtime_cmd_matches` |
 #![forbid(unsafe_code)]
 // The constants here keep upstream's spelling (`kXDG*`, `kRet*`).
 
@@ -224,4 +223,3 @@ static RUNTIME_SEARCH_PATH: GlobalCell<Option<Rc<Vec<SearchPathItem>>>> = Global
 /// `vim.uv.new_thread` state sees it, and every `require()` in such a thread
 /// reaches it.
 static THREAD_SEARCH_PATH: Mutex<Vec<SearchPathItem>> = Mutex::new(Vec::new());
-static RUNTIME_EXPAND_FLAGS: GlobalCell<RuntimeOpts> = GlobalCell::new(RuntimeOpts::NONE);

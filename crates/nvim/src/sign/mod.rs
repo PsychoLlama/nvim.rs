@@ -49,7 +49,7 @@ use crate::extmark::cursor::{Cursor, lookup_ns};
 use crate::extmark::{self, extmark_del_id};
 use crate::fold::fold_open_cursor;
 use crate::global_cell::GlobalCell;
-use crate::highlight_group::{HLF_D, get_highlight_name_ext, syn_check_group};
+use crate::highlight_group::{HLF_D, highlight_name, syn_check_group};
 use crate::input::state::GOT_INT;
 use crate::insert::{BeginlineOpts, beginline};
 use crate::memory::ThinCString;

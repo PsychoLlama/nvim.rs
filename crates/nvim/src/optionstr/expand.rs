@@ -21,10 +21,9 @@
 use core::ffi::CStr;
 use std::ffi::CString;
 
-use crate::autocmd::get_event_name_no_group;
-use crate::cmdexpand::defs::{Candidate, CompleteListItemGetter, Expand};
-use crate::cmdexpand::expand_generic;
-use crate::global_cell::GlobalCell;
+use crate::autocmd::event_names;
+use crate::cmdexpand::defs::{Candidate, Expand, Generator, fixed};
+use crate::cmdexpand::expand_candidates;
 use crate::highlight_group::get_highlight_name;
 use crate::mbyte::get_encoding_name;
 use crate::memory::XString;
@@ -88,44 +87,23 @@ pub fn expand_set_str_generic(args: &mut OptExpand<'_>) -> Option<Vec<XString>> 
     expand_set_opt_string(args, values)
 }
 
-/// The option's current value, offered as completion index 0 ahead of
-/// whatever the real enumerator produces.
-static ORIGINAL_VALUE: GlobalCell<Option<XString>> = GlobalCell::new(None);
-
-/// The real enumerator, for as long as `expand_generic` is running.
-static ENUMERATOR: GlobalCell<Option<CompleteListItemGetter>> = GlobalCell::new(None);
-
-/// The enumerator `expand_generic` sees: index 0 is the current value (or the
-/// empty string, which `expand_generic` ignores), and everything above it is
-/// the real enumerator shifted by one.
-fn expand_set_opt_callback(expand: &Expand, idx: usize) -> Option<Candidate> {
-    if idx == 0 {
-        return Some(ORIGINAL_VALUE.with(|original| {
-            original.as_ref().map_or(Candidate::Borrowed(c""), |value| {
-                Candidate::Owned(value.as_cstr().to_owned())
-            })
-        }));
-    }
-    let next = ENUMERATOR.get().expect("enumerator set for the whole call");
-    next(expand, idx - 1)
-}
-
-/// Complete an option from an editor-side enumerator rather than from a
-/// fixed list.
+/// Complete an option from a list the editor works out rather than from a
+/// fixed one.
 pub(crate) fn expand_set_opt_generic(
     args: &mut OptExpand<'_>,
-    func: CompleteListItemGetter,
+    func: Generator,
 ) -> Option<Vec<XString>> {
-    let original = args.include_orig_val.then(|| args.value.clone());
-    ORIGINAL_VALUE.set(original);
-    ENUMERATOR.set(Some(func));
+    complete_from(args, func(args.xp))
+}
 
+/// Complete an option from `names`, its current value ahead of them.
+fn complete_from(args: &mut OptExpand<'_>, names: Vec<Candidate>) -> Option<Vec<XString>> {
+    let original = args
+        .include_orig_val
+        .then(|| Candidate::Owned(args.value.as_cstr().to_owned()));
+    let names = original.into_iter().chain(names).collect();
     // Not fuzzy: ExpandContext::StringSetting does not use fuzzy matching.
-    let found = expand_generic(c"", args.xp, args.regmatch, expand_set_opt_callback, false);
-
-    ORIGINAL_VALUE.set(None);
-    ENUMERATOR.set(None);
-    Some(found)
+    Some(expand_candidates(c"", args.xp, args.regmatch, names, false))
 }
 
 /// Complete an option that is a set of flag letters: one completion per
@@ -247,41 +225,28 @@ pub fn expand_set_winhighlight(args: &mut OptExpand<'_>) -> Option<Vec<XString>>
     expand_set_opt_generic(args, get_highlight_name)
 }
 
-/// Whether the option being completed is a window-local 'eventignorewin'
-/// rather than the global 'eventignore', which decides which events are
-/// eligible. `expand_generic` gives the enumerator no other way to know.
-static WINDOW_EVENTS: GlobalCell<bool> = GlobalCell::new(false);
-
-/// Enumerate the autocommand event names 'eventignore' accepts, with "all"
-/// ahead of them, and each one prefixed by "-" when the user is subtracting.
-pub(crate) fn get_eventignore_name(expand: &Expand, idx: usize) -> Option<Candidate> {
-    let subtract = expand.pattern_starts_with(b"-");
-    if !subtract && idx == 0 {
-        return Some(Candidate::Borrowed(c"all"));
-    }
-    // Without the "-", index 0 was "all" above.
-    let name = get_event_name_no_group(idx + usize::from(subtract) - 1, WINDOW_EVENTS.get())?;
-    if !subtract {
-        return Some(Candidate::Borrowed(name));
-    }
-    let mut text = Vec::with_capacity(name.count_bytes() + 1);
-    text.push(b'-');
-    text.extend_from_slice(name.to_bytes());
-    Some(Candidate::Owned(
-        CString::new(text).expect("an event name holds no NUL"),
-    ))
-}
-
+/// Complete 'eventignore' or 'eventignorewin': "all" and the event names, or
+/// each of those prefixed by "-" when the user is subtracting.
 pub fn expand_set_eventignore(args: &mut OptExpand<'_>) -> Option<Vec<XString>> {
-    // 'eventignore' and 'eventignorewin' share this callback, and only the
-    // second one completes the window events.
-    WINDOW_EVENTS.set(args.idx != OPT_EVENTIGNORE);
-    expand_set_opt_generic(args, get_eventignore_name)
+    // Only 'eventignorewin' completes the window events.
+    let events = event_names(args.idx != OPT_EVENTIGNORE);
+    let names = if args.xp.pattern_starts_with(b"-") {
+        events
+            .map(|name| {
+                let text = [b"-", name.to_bytes()].concat();
+                Candidate::Owned(CString::new(text).expect("an event name holds no NUL"))
+            })
+            .collect()
+    } else {
+        core::iter::once(c"all")
+            .chain(events)
+            .map(Candidate::Borrowed)
+            .collect()
+    };
+    complete_from(args, names)
 }
 
-/// Enumerate the values 'fileformat' accepts.
-pub fn get_fileformat_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    OPT_FF_VALUES
-        .get(idx)
-        .map(|&value| Candidate::Borrowed(value))
+/// The values 'fileformat' accepts.
+pub fn get_fileformat_name(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&OPT_FF_VALUES)
 }

@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::autocmd::defs::{AutoHandler, PatId};
+use crate::cmdexpand::defs::Detail;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::memory::XString;
 use crate::message::msg_put_ascii;
@@ -277,7 +278,6 @@ pub fn aucmd_set_expand_context(expand: &mut Expand, arg: usize, doautocmd: bool
     let white = |c: u8| ascii_iswhite(::core::ffi::c_int::from(c));
 
     // Skip a group name if there is one.
-    AUTOCMD_INCLUDE_GROUPS.set(false);
     let start = arg;
     let (mut group, skipped) = arg_augroup_get(&line[arg.min(line.len())..]);
     let mut arg = arg + skipped;
@@ -300,10 +300,10 @@ pub fn aucmd_set_expand_context(expand: &mut Expand, arg: usize, doautocmd: bool
         p += 1;
     }
     if at(p) == 0 {
-        if group == AUGROUP_ALL {
-            AUTOCMD_INCLUDE_GROUPS.set(true);
-        }
         expand.context = ExpandContext::Events;
+        expand.detail = Detail::Events(EventNames {
+            groups: group == AUGROUP_ALL,
+        });
         expand.pattern = arg;
         return None;
     }

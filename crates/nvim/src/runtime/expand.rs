@@ -162,9 +162,8 @@ pub(crate) fn runtime_dir_matches(
 const WHERE_VALUES: [&CStr; 4] = [c"START", c"OPT", c"PACK", c"ALL"];
 
 /// Command-line completion for the `:runtime` command.
-pub(crate) fn runtime_cmd_matches(pat: &CStr) -> Option<Vec<XString>> {
+pub(crate) fn runtime_cmd_matches(pat: &CStr, flags: RuntimeOpts) -> Option<Vec<XString>> {
     let pat = pat.to_bytes();
-    let flags = RUNTIME_EXPAND_FLAGS.get();
     let mut found = collect_runtime_matches(pat, flags, true, &[c""]);
 
     // Complete the [where] argument too, when none was given.

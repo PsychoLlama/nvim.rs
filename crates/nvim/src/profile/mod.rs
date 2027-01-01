@@ -21,6 +21,7 @@ pub mod startuptime;
 
 // The report and the startuptime log were split out of this file; callers
 // name them where they have always been named.
+use crate::cmdexpand::defs::fixed;
 use crate::runtime::sourcing_lnum;
 pub use report::profile_dump;
 pub use startuptime::{time_finish, time_init, time_msg, time_push, time_start};
@@ -42,7 +43,7 @@ use crate::runtime::defs::{ScriptItem, SnPrl};
 use crate::runtime::state::CURRENT_SCTX;
 use crate::runtime::{script_count, script_id_valid, with_script_item};
 use crate::types::{ExArg, FuncCall, LineNr, ProfTime, UserFunc, VarNumber, Vv};
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use i18n::gettext;
 use std::ffi::CString;
 use std::rc::Rc;
@@ -267,23 +268,17 @@ fn profile_reset() {
     PROFILE_FNAME.set(None);
 }
 
-const PEXPAND_CMDS: [&[u8]; 7] = [
-    b"continue\0",
-    b"dump\0",
-    b"file\0",
-    b"func\0",
-    b"pause\0",
-    b"start\0",
-    b"stop\0",
-];
-
-/// expand_generic callback for `:profile` subcommands (fn pointer in the
-/// cmdexpand context table).
-pub fn get_profile_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    let name = PEXPAND_CMDS.get(idx)?;
-    Some(Candidate::Borrowed(
-        CStr::from_bytes_with_nul(name).expect("a NUL-terminated literal"),
-    ))
+/// The `:profile` subcommands, for completion.
+pub fn get_profile_name(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&[
+        c"continue",
+        c"dump",
+        c"file",
+        c"func",
+        c"pause",
+        c"start",
+        c"stop",
+    ])
 }
 
 /// Command-line completion context for `:profile`, whose argument starts at

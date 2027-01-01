@@ -8,6 +8,7 @@
 
 use crate::cmdexpand::defs::Candidate;
 use crate::cmdexpand::defs::Expand;
+use crate::cmdexpand::defs::fixed;
 use crate::highlight_group::syn_id2name;
 use crate::input::state::GOT_INT;
 use crate::message::msg;
@@ -34,7 +35,7 @@ use crate::types::ExArg;
 use crate::types::ProfTime;
 use crate::ui::state::COLUMNS;
 use crate::winlayer::Win;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use i18n::gettext;
 
 /// `:syntime {on,off,clear,report}`.
@@ -78,9 +79,8 @@ fn syntime_clear() {
 }
 
 /// The arguments `:syntime` takes, for command-line completion.
-pub(crate) fn get_syntime_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    const ARGS: [&CStr; 4] = [c"on", c"off", c"clear", c"report"];
-    ARGS.get(idx).map(|&arg| Candidate::Borrowed(arg))
+pub(crate) fn get_syntime_arg(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&[c"on", c"off", c"clear", c"report"])
 }
 
 /// One row of the `:syntime report` table: a pattern's accumulated timings,

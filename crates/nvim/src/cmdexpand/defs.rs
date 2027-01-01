@@ -1,6 +1,15 @@
 #![forbid(unsafe_code)]
 
+use crate::autocmd::EventNames;
+use crate::cmdexpand::{BreakptWhat, FiletypeWhat};
+use crate::highlight_group::HighlightWords;
+use crate::mapping::MapNames;
 use crate::memory::XString;
+use crate::menu::MenuNames;
+use crate::option::OptionValue;
+use crate::runtime::RuntimeOpts;
+use crate::sign::SignWhat;
+use crate::syntax::SyntaxWhat;
 use crate::types::{Direction, LuaRef, Pos, ScriptCtx};
 
 crate::flag_set! {
@@ -267,11 +276,6 @@ impl TryFrom<::core::ffi::c_int> for ExpandContext {
     }
 }
 
-/// One completion candidate, as a generator answers it: a name out of a
-/// table the program carries, or a copy of one out of the editor's state.
-///
-/// An empty one is skipped but still counts, which is how a generator keeps
-/// its numbering across an entry it does not want offered.
 /// The popup-menu metadata of one completion match, from a dict a
 /// `customlist` function (or 'findfunc') answered: `abbr` replaces the text
 /// shown, `kind` and `menu` are shown beside it, `info` in the info popup.
@@ -290,17 +294,44 @@ impl MatchExtra {
     }
 }
 
+/// One completion candidate, as a generator answers it: a name out of a
+/// table the program carries, or a copy of one out of the editor's state. An
+/// empty one is not offered.
 pub type Candidate = ::std::borrow::Cow<'static, ::core::ffi::CStr>;
 
-/// A completion generator: the `idx`th candidate for `expand`, or `None` once
-/// `idx` is past the last one. Called with `idx` 0 first and rising by one,
-/// which several generators rely on to restart a walk they keep a cursor
-/// for.
+/// A completion generator: every candidate for the context, before anything
+/// is matched against what was typed.
+pub type Generator = fn(&Expand) -> Vec<Candidate>;
+
+/// The candidates of a fixed list.
+pub(crate) fn fixed(names: &[&'static ::core::ffi::CStr]) -> Vec<Candidate> {
+    names
+        .iter()
+        .map(|&name| Candidate::Borrowed(name))
+        .collect()
+}
+
+/// What the parse of a command line found out beyond the
+/// [context](Expand::context), for the generator of that context.
 ///
-/// Upstream answers a `char *` borrowed from wherever the name lives --
-/// often the context's own scratch buffer, so the caller had to copy it
-/// before asking again. The answer owns or borrows for `'static` instead.
-pub type CompleteListItemGetter = fn(&Expand, usize) -> Option<Candidate>;
+/// A context can be had without a parse -- `getcompletion()` names one -- so
+/// a generator has an answer for [`None`](Self::None) too.
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) enum Detail {
+    #[default]
+    None,
+    Breakpoint(BreakptWhat),
+    Events(EventNames),
+    Filetype(FiletypeWhat),
+    Highlight(HighlightWords),
+    Mappings(MapNames),
+    Menu(MenuNames),
+    Option(OptionValue),
+    Runtime(RuntimeOpts),
+    Sign(SignWhat),
+    Syntax(SyntaxWhat),
+}
+
 /// One completion: what is being completed, the text it was worked out
 /// from, and the matches it found -- upstream's `expand_T`.
 ///
@@ -314,6 +345,8 @@ pub type CompleteListItemGetter = fn(&Expand, usize) -> Option<Candidate>;
 pub struct Expand {
     /// What is being completed: upstream's `xp_context`.
     pub context: ExpandContext,
+    /// What else the generator of that context needs to know.
+    pub(crate) detail: Detail,
     /// A copy of the text the context was worked out from, upstream's
     /// `xp_line`: the command line, or the string `getcompletion()` was
     /// handed. While the context is being worked out it stops at the cursor.
@@ -372,6 +405,7 @@ impl Expand {
     pub fn new() -> Self {
         Expand {
             context: ExpandContext::Nothing,
+            detail: Detail::None,
             line: XString::new(),
             col: 0,
             pattern: 0,

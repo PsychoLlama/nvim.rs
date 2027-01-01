@@ -364,7 +364,9 @@ fn delete_arg_range(excmd: &mut ExArg) {
 }
 
 /// Completion source for `:argedit` and `:argdelete`: the argument names.
-pub fn get_arglist_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    let idx = c_int::try_from(idx).ok()?;
-    arg_name(cur_alist(), idx).map(|name| Candidate::Owned(name.as_cstr().to_owned()))
+pub fn get_arglist_name(_expand: &Expand) -> Vec<Candidate> {
+    (0..)
+        .map_while(|idx| arg_name(cur_alist(), idx))
+        .map(|name| Candidate::Owned(name.as_cstr().to_owned()))
+        .collect()
 }

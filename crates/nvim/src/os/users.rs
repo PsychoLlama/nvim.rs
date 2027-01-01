@@ -131,10 +131,10 @@ pub(crate) fn os_getgid() -> libc::gid_t {
     unsafe { libc::getgid() }
 }
 
-/// Given to `expand_generic()` to obtain user names. NULL past the end.
-pub fn get_users(_expand: &Expand, idx: usize) -> Option<Candidate> {
+/// The user names, for completion.
+pub fn get_users(_expand: &Expand) -> Vec<Candidate> {
     init_users();
-    COMPLETION_USERS.with(|users| users.get(idx).map(|name| Candidate::Owned(name.clone())))
+    COMPLETION_USERS.with(|users| users.iter().cloned().map(Candidate::Owned).collect())
 }
 
 /// Whether `name` matches a user name, exactly or as a prefix.

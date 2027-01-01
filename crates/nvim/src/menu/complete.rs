@@ -17,9 +17,8 @@ use core::ffi::{CStr, c_int};
 use super::*;
 use crate::ascii::CTRL_V;
 use crate::ascii::ascii_isdigit;
-use crate::cmdexpand::defs::{Candidate, Expand, ExpandContext};
+use crate::cmdexpand::defs::{Candidate, Detail, Expand, ExpandContext};
 use crate::cstr;
-use crate::global_cell::GlobalCell;
 use std::ffi::CString;
 
 /// How much of a submenu name the generator can answer with, separator
@@ -32,7 +31,7 @@ const SUBMENU_MARK: u8 = 0x01;
 
 /// A sibling list of the tree: the top level, or a node's children.
 #[derive(Copy, Clone, Debug)]
-enum Level {
+pub(crate) enum Level {
     Top,
     Children(MenuId),
 }
@@ -47,18 +46,16 @@ impl Level {
     }
 }
 
-/// The sibling list the generators walk, left here by
-/// [`set_context_in_menu_cmd`]; `None` when the path reached nothing.
-///
-/// It is only read during the completion of the command line that set it.
-static EXPAND_MENU: GlobalCell<Option<Level>> = GlobalCell::new(None);
-
-/// The modes the candidates must be defined in.
-static EXPAND_MODES: GlobalCell<c_int> = GlobalCell::new(0);
-
-/// Whether the command being completed is `:emenu`, which does not offer
-/// separators.
-static EXPAND_EMENU: GlobalCell<bool> = GlobalCell::new(false);
+/// Which menus a menu command's completion offers.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct MenuNames {
+    /// The sibling list to take the names from.
+    level: Level,
+    /// The modes the candidates must be defined in.
+    modes: c_int,
+    /// Whether the command is `:emenu`, which does not offer separators.
+    emenu: bool,
+}
 
 /// What the completion machinery should do next, and where the word it is
 /// completing starts.
@@ -66,16 +63,19 @@ static EXPAND_EMENU: GlobalCell<bool> = GlobalCell::new(false);
 struct Context {
     xp_context: ExpandContext,
     pattern: Option<usize>,
+    menu: Option<MenuNames>,
 }
 
 impl Context {
     const NOTHING: Context = Context {
         xp_context: ExpandContext::Nothing,
         pattern: None,
+        menu: None,
     };
     const UNSUCCESSFUL: Context = Context {
         xp_context: ExpandContext::Unsuccessful,
         pattern: None,
+        menu: None,
     };
 }
 
@@ -94,6 +94,7 @@ pub(crate) fn set_context_in_menu_cmd(
     if let Some(pattern) = context.pattern {
         expand.pattern = pattern;
     }
+    expand.detail = context.menu.map_or(Detail::None, Detail::Menu);
     None
 }
 
@@ -139,7 +140,7 @@ fn menu_context(cmd: &CStr, line: &[u8], arg: usize, forceit: bool) -> Context {
     // ":popup" and ":tearoff" take a menu, not one of its entries.
     let bytes = cmd.to_bytes();
     let whole_menus = !(bytes.starts_with(b"te") || bytes.first() == Some(&b'p'));
-    EXPAND_EMENU.set(bytes.first() == Some(&b'e'));
+    let emenu = bytes.first() == Some(&b'e');
     if whole_menus && ascii_iswhite(at(end)) {
         return Context::UNSUCCESSFUL;
     }
@@ -151,7 +152,7 @@ fn menu_context(cmd: &CStr, line: &[u8], arg: usize, forceit: bool) -> Context {
     // With `:unmenu` only the command's own modes can match; with `:menu` a
     // name may be reused in another mode, so match them all.
     let (modes, _, unmenu) = cmd_modes(bytes, forceit);
-    EXPAND_MODES.set(if unmenu { modes } else { MENU_ALL_MODES });
+    let modes = if unmenu { modes } else { MENU_ALL_MODES };
 
     // Everything before the last dot has to resolve to a submenu.
     let path = if after_dot > start {
@@ -167,9 +168,7 @@ fn menu_context(cmd: &CStr, line: &[u8], arg: usize, forceit: bool) -> Context {
             let (component, rest) = take_component(name);
             // No menu with the name we were looking for.
             let node = list.iter().find(|node| name_equal(&component, node))?;
-            if (!rest.is_empty() && node.children.is_empty())
-                || node.modes & EXPAND_MODES.get() == 0
-            {
+            if (!rest.is_empty() && node.children.is_empty()) || node.modes & modes == 0 {
                 // The path continues past a leaf, or the menu exists only
                 // in another mode.
                 return None;
@@ -184,7 +183,6 @@ fn menu_context(cmd: &CStr, line: &[u8], arg: usize, forceit: bool) -> Context {
         return Context::UNSUCCESSFUL;
     };
 
-    EXPAND_MENU.set(Some(level));
     Context {
         xp_context: if whole_menus {
             ExpandContext::Menunames
@@ -192,131 +190,70 @@ fn menu_context(cmd: &CStr, line: &[u8], arg: usize, forceit: bool) -> Context {
             ExpandContext::Menus
         },
         pattern: Some(after_dot),
+        menu: Some(MenuNames {
+            level,
+            modes,
+            emenu,
+        }),
     }
 }
 
-/// What a generator needs of the node it answers for, copied out of the
-/// tree.
-#[derive(Debug)]
-struct Item {
-    in_modes: bool,
-    has_children: bool,
-    dname: CString,
-    en_dname: Option<CString>,
-}
-
-/// The candidate generators alternate between a node's translated and
-/// English display names, advancing to the next node when both are spent.
-/// A node without an English name yields one candidate.
-#[derive(Debug)]
-struct Generator {
-    item: Item,
-    advance: bool,
-}
-
-impl Generator {
-    /// The names to skip, restart, and the node to answer for -- shared by
-    /// both generators. `pos` is the index in the level being walked.
-    fn next(
-        idx: usize,
-        pos: &GlobalCell<usize>,
-        advance: &GlobalCell<bool>,
-        skip: impl Fn(&VimMenu) -> bool,
-    ) -> Option<Generator> {
-        if idx == 0 {
-            // First call: start at the first item.
-            pos.set(0);
-            advance.set(false);
-        }
-        let level = EXPAND_MENU.get()?;
-        let modes = EXPAND_MODES.get();
-        let found = level.with(|list| {
-            let mut at = pos.get();
-            while list.get(at).is_some_and(&skip) {
-                at += 1;
-            }
-            pos.set(at);
-            list.get(at).map(|node| Item {
-                in_modes: node.modes & modes != 0,
-                has_children: !node.children.is_empty(),
-                dname: node.dname.clone(),
-                en_dname: node.en_dname.clone(),
+/// The display names of the nodes of the level `expand` completes in, a
+/// translated one's followed by its English name. `skip` rules a node out.
+fn names(expand: &Expand, skip: impl Fn(&MenuNames, &VimMenu) -> bool) -> Vec<(CString, bool)> {
+    let Detail::Menu(menu) = expand.detail else {
+        return Vec::new();
+    };
+    let level = menu.level.with(|list| {
+        list.iter()
+            .filter(|node| node.modes & menu.modes != 0 && !skip(&menu, node))
+            .flat_map(|node| {
+                let has_children = !node.children.is_empty();
+                [Some(&node.dname), node.en_dname.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .map(move |name| (name.clone(), has_children))
             })
-        })??;
-        Some(Generator {
-            item: found,
-            advance: advance.get(),
-        })
-    }
-
-    /// The display name to answer with, and the bookkeeping that decides
-    /// whether the next call moves on.
-    fn pick(&self, advance: &GlobalCell<bool>) -> &CStr {
-        if !self.item.in_modes {
-            // Not in these modes: an empty candidate, and no bookkeeping.
-            return c"";
-        }
-        if self.advance {
-            self.item.en_dname.as_deref().unwrap_or(c"")
-        } else {
-            if self.item.en_dname.is_none() {
-                advance.set(true);
-            }
-            &self.item.dname
-        }
-    }
-
-    fn step(&self, pos: &GlobalCell<usize>, advance: &GlobalCell<bool>) {
-        if advance.get() {
-            pos.set(pos.get() + 1);
-        }
-        advance.set(!advance.get());
-    }
+            .collect()
+    });
+    level.unwrap_or_default()
 }
 
-/// `expand_generic()`'s source for the list of (sub)menus, not entries.
-pub(crate) fn get_menu_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    static POS: GlobalCell<usize> = GlobalCell::new(0);
-    static ADVANCE: GlobalCell<bool> = GlobalCell::new(false);
-
+/// The (sub)menus, not entries.
+pub(crate) fn get_menu_name(expand: &Expand) -> Vec<Candidate> {
     // Skip PopUp[nvoci], separators and leaves.
-    let item = Generator::next(idx, &POS, &ADVANCE, |node| {
+    let found = names(expand, |_, node| {
         let dname = node.dname.as_bytes();
         is_hidden(dname) || is_separator(dname) || node.children.is_empty()
-    })?; // At the end of the list.
-    let name = Candidate::Owned(item.pick(&ADVANCE).to_owned());
-    item.step(&POS, &ADVANCE);
-    Some(name)
+    });
+    found
+        .into_iter()
+        .map(|(name, _)| Candidate::Owned(name))
+        .collect()
 }
 
-/// `expand_generic()`'s source for the menu entries `:emenu` and friends
-/// take. A submenu comes back with [`SUBMENU_MARK`] appended, which the
-/// caller turns back into the `.` it stands for.
-pub(crate) fn get_menu_names(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    static POS: GlobalCell<usize> = GlobalCell::new(0);
-    static ADVANCE: GlobalCell<bool> = GlobalCell::new(false);
-
+/// The menu entries `:emenu` and friends take. A submenu comes back with
+/// [`SUBMENU_MARK`] appended, which the caller turns back into the `.` it
+/// stands for.
+pub(crate) fn get_menu_names(expand: &Expand) -> Vec<Candidate> {
     // Skip Browse-style entries, popup menus and separators.
-    let item = Generator::next(idx, &POS, &ADVANCE, |node| {
+    let found = names(expand, |menu, node| {
         let dname = node.dname.as_bytes();
-        is_hidden(dname)
-            || (EXPAND_EMENU.get() && is_separator(dname))
-            || dname.last() == Some(&b'.')
-    })?;
-
-    let name = item.pick(&ADVANCE);
-    let name = if item.item.has_children && item.item.in_modes {
-        // Mark it as a submenu with a magic byte. Upstream copies up to the
-        // whole buffer and then appends, overrunning it by one for a
-        // 255-byte name; the separator is reserved for here.
-        let bytes = name.to_bytes();
-        let mut marked = bytes[..bytes.len().min(TBUFFER_LEN - 2)].to_vec();
-        marked.push(SUBMENU_MARK);
-        CString::new(marked).expect("a menu name holds no NUL")
-    } else {
-        name.to_owned()
-    };
-
-    item.step(&POS, &ADVANCE);
-    Some(Candidate::Owned(name))
+        is_hidden(dname) || (menu.emenu && is_separator(dname)) || dname.last() == Some(&b'.')
+    });
+    found
+        .into_iter()
+        .map(|(name, has_children)| {
+            if !has_children {
+                return Candidate::Owned(name);
+            }
+            // Mark it as a submenu with a magic byte. Upstream copies up to
+            // the whole buffer and then appends, overrunning it by one for a
+            // 255-byte name; the separator is reserved for here.
+            let bytes = name.to_bytes();
+            let mut marked = bytes[..bytes.len().min(TBUFFER_LEN - 2)].to_vec();
+            marked.push(SUBMENU_MARK);
+            Candidate::Owned(CString::new(marked).expect("a menu name holds no NUL"))
+        })
+        .collect()
 }

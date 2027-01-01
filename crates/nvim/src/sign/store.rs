@@ -58,16 +58,15 @@ pub(crate) fn sign_defs() -> Vec<Rc<Sign>> {
     SIGNS.with(Clone::clone)
 }
 
-/// The name of the `idx`'th defined sign, or `None` past the end — the
-/// `:sign list` / `:sign undefine` completion source.
-pub(crate) fn sign_nth_name(idx: usize) -> Option<CString> {
-    SIGNS.with(|signs| signs.get(idx).map(|s| s.name.clone()))
+/// The names of the defined signs, in the order they were defined — the
+/// `name=` completion source.
+pub(crate) fn sign_names() -> Vec<CString> {
+    SIGNS.with(|signs| signs.iter().map(|s| s.name.clone()).collect())
 }
 
-/// The namespace of the `idx`'th sign group, or `None` past the end — the
-/// `group=` completion source.
-pub(crate) fn sign_nth_group(idx: usize) -> Option<Integer> {
-    SIGN_GROUPS.with(|groups| groups.get(idx).copied())
+/// The namespaces of the sign groups — the `group=` completion source.
+pub(crate) fn sign_groups() -> Vec<Integer> {
+    SIGN_GROUPS.with(Clone::clone)
 }
 
 /// The namespace `group` names, creating it — and remembering it for

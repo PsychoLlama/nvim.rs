@@ -26,6 +26,7 @@
 
 use super::*;
 use crate::charset::skip;
+use crate::cmdexpand::defs::Detail;
 use crate::cstr;
 use crate::memory::XString;
 use crate::message_fmt::msg_cstr;
@@ -99,7 +100,7 @@ pub fn ex_runtime(excmd: &mut ExArg) {
 /// starts at `arg` in the completion's line.
 ///
 /// The `[where]` qualifier is only offered for a single-argument command line;
-/// past the first argument [`RUNTIME_EXPAND_FLAGS`] is forced non-zero so
+/// past the first argument the flags are forced non-zero so
 /// [`runtime_cmd_matches`] stops proposing the qualifiers.
 pub fn set_context_in_runtime_cmd(expand: &mut Expand, arg: usize) {
     let line = expand.line_cstr().to_bytes();
@@ -125,7 +126,7 @@ pub fn set_context_in_runtime_cmd(expand: &mut Expand, arg: usize) {
         }
         arg = p + skip::white(rest(p));
     }
-    RUNTIME_EXPAND_FLAGS.set(flags);
+    expand.detail = Detail::Runtime(flags);
     expand.context = ExpandContext::Runtime;
     expand.pattern = arg;
 }

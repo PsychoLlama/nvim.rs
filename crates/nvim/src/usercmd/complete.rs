@@ -24,6 +24,7 @@
 use super::attr::ADDR_TYPES;
 use super::{Scope, ucmd_name};
 use crate::charset::skip;
+use crate::cmdexpand::defs::fixed;
 use crate::cmdexpand::defs::{Candidate, Expand, ExpandContext};
 use crate::mapping::set_context_in_map_cmd;
 use crate::mbyte::cluster_len;
@@ -183,26 +184,16 @@ pub(crate) fn set_context_in_user_cmdarg(
     None
 }
 
-/// The `idx`th user command name: buffer-local ones first, then global.
-///
-/// A global command shadowed by a buffer-local one of the same name is
-/// answered as the empty string rather than skipped, so that the caller's
-/// index keeps counting. The built-in command table's own completion
-/// reaches this past its last built-in.
-pub(crate) fn get_user_commands(_expand: &Expand, idx: usize) -> Option<Candidate> {
+/// The user command names: buffer-local ones first, then the global ones none
+/// of those shadows.
+pub(crate) fn get_user_commands(_expand: &Expand) -> Vec<Candidate> {
     // Both borrows end before anything can add or remove a command.
     Scope::Buffer.with(|local| {
-        if let Some(cmd) = local.get(idx) {
-            return Some(name_candidate(cmd));
-        }
         Scope::Global.with(|global| {
-            let cmd = global.get(idx - local.len())?;
-            let shadowed = local.iter().any(|l| ucmd_name(l) == ucmd_name(cmd));
-            Some(if shadowed {
-                Candidate::Borrowed(c"")
-            } else {
-                name_candidate(cmd)
-            })
+            let unshadowed = global
+                .iter()
+                .filter(|cmd| !local.iter().any(|l| ucmd_name(l) == ucmd_name(cmd)));
+            local.iter().chain(unshadowed).map(name_candidate).collect()
         })
     })
 }
@@ -220,18 +211,16 @@ pub(crate) fn user_command_name(idx: c_int, cmdidx: CmdIdx) -> Option<ThinCStrin
     scope.with(|cmds| cmds.get(idx).map(|cmd| ThinCString::from_cstr(&cmd.name)))
 }
 
-/// The `idx`th of a fixed list.
-fn nth(list: &[&'static CStr], idx: usize) -> Option<Candidate> {
-    list.get(idx).map(|&name| Candidate::Borrowed(name))
+/// The `-addr=` values.
+pub(crate) fn get_user_cmd_addr_type(_expand: &Expand) -> Vec<Candidate> {
+    ADDR_TYPES
+        .iter()
+        .map(|row| Candidate::Borrowed(row.name))
+        .collect()
 }
 
-/// `expand_generic()` item getter: the `-addr=` values.
-pub(crate) fn get_user_cmd_addr_type(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    ADDR_TYPES.get(idx).map(|row| Candidate::Borrowed(row.name))
-}
-
-/// `expand_generic()` item getter: the attribute names `:command` takes.
-pub(crate) fn get_user_cmd_flags(_expand: &Expand, idx: usize) -> Option<Candidate> {
+/// The attribute names `:command` takes.
+pub(crate) fn get_user_cmd_flags(_expand: &Expand) -> Vec<Candidate> {
     /// Must stay alphabetical bar the last, which upstream appended.
     const USER_CMD_FLAGS: [&CStr; 10] = [
         c"addr",
@@ -245,30 +234,22 @@ pub(crate) fn get_user_cmd_flags(_expand: &Expand, idx: usize) -> Option<Candida
         c"register",
         c"keepscript",
     ];
-    nth(&USER_CMD_FLAGS, idx)
+    fixed(&USER_CMD_FLAGS)
 }
 
-/// `expand_generic()` item getter: the `-nargs=` values.
-pub(crate) fn get_user_cmd_nargs(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    nth(&[c"0", c"1", c"_", c"*", c"?", c"+"], idx)
+/// The `-nargs=` values.
+pub(crate) fn get_user_cmd_nargs(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&[c"0", c"1", c"_", c"*", c"?", c"+"])
 }
 
-/// `expand_generic()` item getter: the `-complete=` values.
-///
-/// The holes in [`COMMAND_COMPLETE`], and the Lua context that has a name
-/// only for display, are answered as the empty string: the getter's `None`
-/// is the end of the list, not a gap in it.
-pub(crate) fn get_user_cmd_complete(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    if idx >= COMMAND_COMPLETE.len() {
-        return None;
-    }
-    let context = c_int::try_from(idx)
-        .ok()
-        .and_then(|i| ExpandContext::try_from(i).ok());
-    Some(match context.and_then(command_complete_name) {
-        Some(name) if context != Some(ExpandContext::UserLua) => Candidate::Borrowed(name),
-        _ => Candidate::Borrowed(c""),
-    })
+/// The `-complete=` values. The Lua context has a name only for display.
+pub(crate) fn get_user_cmd_complete(_expand: &Expand) -> Vec<Candidate> {
+    (0..c_int::try_from(COMMAND_COMPLETE.len()).expect("a short table"))
+        .filter_map(|i| ExpandContext::try_from(i).ok())
+        .filter(|&context| context != ExpandContext::UserLua)
+        .filter_map(command_complete_name)
+        .map(Candidate::Borrowed)
+        .collect()
 }
 
 /// The name of completion type `expand`, or `None` when it has none.

@@ -294,29 +294,27 @@ fn init_locales() {
     LOCALES.set(find_locales());
 }
 
-/// The `idx`th known locale name, or NULL past the end — the shape
-/// `expand_generic` walks.
-fn locale_name(idx: usize) -> Option<Candidate> {
+/// Completion source for `:language`'s argument: the four sub-commands
+/// first, then every locale (because `:language {name}` takes one directly).
+pub fn get_lang_arg(expand: &Expand) -> Vec<Candidate> {
+    let mut names: Vec<Candidate> = SELECTORS
+        .iter()
+        .map(|(name, ..)| Candidate::Borrowed(name))
+        .collect();
+    names.extend(get_locales(expand));
+    names
+}
+
+/// Completion source for `:language`'s locale names alone.
+pub fn get_locales(_expand: &Expand) -> Vec<Candidate> {
     init_locales();
     // The slice is leaked, so the borrow outlives this one.
     LOCALES
         .get()
-        .and_then(|locales| locales.get(idx))
+        .into_iter()
+        .flatten()
         .map(|name| Candidate::Borrowed(name.as_c_str()))
-}
-
-/// `expand_generic` source for `:language`'s argument: the four sub-commands
-/// first, then every locale (because `:language {name}` takes one directly).
-pub fn get_lang_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    match SELECTORS.get(idx) {
-        Some((name, ..)) => Some(Candidate::Borrowed(name)),
-        None => locale_name(idx - SELECTORS.len()),
-    }
-}
-
-/// `expand_generic` source for `:language`'s locale names alone.
-pub fn get_locales(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    locale_name(idx)
+        .collect()
 }
 
 /// Nothing to do on POSIX: see the module docs.

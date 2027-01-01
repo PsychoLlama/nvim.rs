@@ -262,11 +262,12 @@ pub fn do_augroup(arg: &CStr, del_group: bool) {
     }
 }
 
-/// Completion source for a group name: [`augroup_name`] answers `None`
-/// once `idx` runs past the last id.
-pub fn expand_get_augroup_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    let group = ::core::ffi::c_int::try_from(idx).ok()? + 1;
-    augroup_name(group).map(|name| Candidate::Owned(name.as_cstr().to_owned()))
+/// Completion source for a group name.
+pub fn expand_get_augroup_name(_expand: &Expand) -> Vec<Candidate> {
+    (1..)
+        .map_while(augroup_name)
+        .map(|name| Candidate::Owned(name.as_cstr().to_owned()))
+        .collect()
 }
 
 /// The group a leading word of `arg` names, and how far past it (and the

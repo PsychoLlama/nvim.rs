@@ -17,7 +17,7 @@ use crate::grid::{GridRef, grid_getchar, schar_bytes};
 use crate::highlight::HlAttrFlags;
 use crate::highlight_group::HlColorText;
 use crate::highlight_group::{
-    get_highlight_name_ext, highlight_color, highlight_has_attr, syn_get_final_id, syn_name2id,
+    highlight_color, highlight_has_attr, highlight_name, syn_get_final_id, syn_name2id,
 };
 use crate::mbyte::{char_at, char_len};
 use crate::memline::ml_get_len;
@@ -237,7 +237,7 @@ pub fn f_syn_id_attr(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
 
     let answer = match attr_selector(what.to_bytes()) {
         Some(Attr::Color) => highlight_color(id, what.to_bytes(), modec, &mut color),
-        Some(Attr::Name) => get_highlight_name_ext(id - 1, false),
+        Some(Attr::Name) => highlight_name(id),
         Some(Attr::Bit(bit)) => highlight_has_attr(id, bit, modec),
         None => None,
     };

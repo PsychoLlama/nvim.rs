@@ -16,6 +16,7 @@ use super::*;
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
 use crate::charset::skip;
 use crate::charset::vim_isfilec_or_wc;
+use crate::cmdexpand::defs::Detail;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
 use crate::eval::env_name_len;
@@ -560,7 +561,7 @@ pub(crate) fn set_context_in_breakadd_cmd(
     expand.context = ExpandContext::Breakpoint;
     expand.pattern = arg;
 
-    BREAKPT_EXPAND_WHAT.set(if cmdidx == CmdIdx::breakadd {
+    expand.detail = Detail::Breakpoint(if cmdidx == CmdIdx::breakadd {
         BreakptWhat::Add
     } else if cmdidx == CmdIdx::breakdel {
         BreakptWhat::Del
@@ -636,7 +637,6 @@ pub(crate) fn set_context_in_filetype_cmd(
     let t = text.to_bytes();
     expand.context = ExpandContext::FiletypeCmd;
     expand.pattern = arg;
-    FILETYPE_EXPAND_WHAT.set(FiletypeWhat::All);
 
     let mut p = skip::white_from(t, arg);
     if byte(t, p) == 0 {
@@ -664,7 +664,7 @@ pub(crate) fn set_context_in_filetype_cmd(
 
     // Whichever half is already spelled out is the half not to offer
     // again; naming both leaves only "on"/"off".
-    FILETYPE_EXPAND_WHAT.set(match (saw_plugin, saw_indent) {
+    expand.detail = Detail::Filetype(match (saw_plugin, saw_indent) {
         (true, true) => FiletypeWhat::OnOff,
         (true, false) => FiletypeWhat::Indent,
         (false, true) => FiletypeWhat::Plugin,

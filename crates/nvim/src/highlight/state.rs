@@ -20,9 +20,6 @@ use crate::types::Handle;
 use crate::types::NS;
 use core::ffi::c_int;
 
-pub(crate) static INCLUDE_NONE: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
-pub(crate) static INCLUDE_DEFAULT: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
-pub(crate) static INCLUDE_LINK: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
 pub(crate) static NEED_HIGHLIGHT_CHANGED: GlobalCell<bool> = GlobalCell::new(true);
 pub(crate) static HIGHLIGHT_ATTR: GlobalCell<[c_int; 76]> = GlobalCell::new([0; 76]);
 pub(crate) static HIGHLIGHT_ATTR_LAST: GlobalCell<[c_int; 76]> = GlobalCell::new([0; 76]);

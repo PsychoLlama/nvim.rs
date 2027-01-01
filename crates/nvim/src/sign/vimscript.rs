@@ -53,7 +53,7 @@ fn group_arg(tv: &TypVal) -> Option<Option<Vec<u8>>> {
 
 /// The name of highlight group `id`, or `"NONE"` when it has none.
 fn hl_name(id: c_int) -> &'static CStr {
-    get_highlight_name_ext(id - 1, false).unwrap_or(c"NONE")
+    highlight_name(id).unwrap_or(c"NONE")
 }
 
 /// Runs `one` over every dictionary in `l`, appending what it answers to

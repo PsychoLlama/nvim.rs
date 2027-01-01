@@ -303,13 +303,16 @@ fn uv_home_dir() -> Option<Vec<u8>> {
     None
 }
 
-/// The `idx`th environment variable's name, for completion, cut to the
-/// length upstream's scratch buffer held.
-pub fn get_env_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    let mut name = env_name_at(idx)?;
-    name.truncate(EXPAND_BUF_LEN - 1);
-    let name = CString::new(name).expect("a variable name holds no NUL");
-    Some(Candidate::Owned(name))
+/// The environment variables' names, for completion, each cut to the length
+/// upstream's scratch buffer held.
+pub fn get_env_name(_expand: &Expand) -> Vec<Candidate> {
+    (0..)
+        .map_while(env_name_at)
+        .map(|mut name| {
+            name.truncate(EXPAND_BUF_LEN - 1);
+            Candidate::Owned(CString::new(name).expect("a variable name holds no NUL"))
+        })
+        .collect()
 }
 
 /// [`env_set`] plus the side effects: `$HOME` is resolved again and

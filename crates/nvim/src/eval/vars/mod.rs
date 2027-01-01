@@ -60,7 +60,7 @@ use crate::option::{
     option_last_set,
 };
 use crate::options::{OPT_CHARCONVERT, OPT_DIFFEXPR, OPT_INVALID, OPT_PATCHEXPR, OPT_SPELLSUGGEST};
-use crate::os::libc::{int64_t, ptrdiff_t, size_t, uint32_t};
+use crate::os::libc::{int64_t, ptrdiff_t, uint32_t};
 use crate::pos::MAXCOL;
 use crate::runtime::defs::ScriptVar;
 use crate::runtime::state::CURRENT_SCTX;

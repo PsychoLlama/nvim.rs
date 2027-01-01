@@ -13,12 +13,13 @@
 use super::*;
 use crate::charset::skip;
 use crate::cmdexpand::defs::{Candidate, ExpandContext};
+use crate::cmdexpand::defs::{Detail, fixed};
 use crate::narrow::number_as_int;
 use crate::types::Handle;
 
 /// What [`get_sign_name`] should enumerate.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
-enum ExpandWhat {
+pub(crate) enum SignWhat {
     /// `:sign {subcmd}`.
     Subcmd,
     /// `:sign define {name} {args}...`.
@@ -37,59 +38,47 @@ enum ExpandWhat {
     Nothing,
 }
 
-/// What the last [`set_context_in_sign_cmd`] decided.
-///
-/// A static, because `expand_generic` calls [`get_sign_name`] with nothing but
-/// an index: the `Expand` it also passes carries the *other* completions'
-/// context, not this one.
-static EXPAND_WHAT: GlobalCell<ExpandWhat> = GlobalCell::new(ExpandWhat::Subcmd);
-
-/// The `idx`'th element of a completion list, or `None` past its end.
-fn nth(list: &[&'static CStr], idx: usize) -> Option<Candidate> {
-    list.get(idx).map(|&name| Candidate::Borrowed(name))
-}
-
-/// The `expand_generic` callback: the `idx`'th completion of whatever
-/// [`set_context_in_sign_cmd`] decided this `:sign` line wants.
-pub(crate) fn get_sign_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    match EXPAND_WHAT.get() {
-        ExpandWhat::Subcmd => nth(&CMDS, idx),
-        ExpandWhat::Define => nth(
-            &[
-                c"culhl=",
-                c"icon=",
-                c"linehl=",
-                c"numhl=",
-                c"text=",
-                c"texthl=",
-                c"priority=",
-            ],
-            idx,
-        ),
-        ExpandWhat::Place => nth(
-            &[
-                c"line=",
-                c"name=",
-                c"group=",
-                c"priority=",
-                c"file=",
-                c"buffer=",
-            ],
-            idx,
-        ),
+/// The candidates of whatever [`set_context_in_sign_cmd`] decided this
+/// `:sign` line wants.
+pub(crate) fn get_sign_name(expand: &Expand) -> Vec<Candidate> {
+    let what = match expand.detail {
+        Detail::Sign(what) => what,
+        _ => SignWhat::Subcmd,
+    };
+    match what {
+        SignWhat::Subcmd => fixed(&CMDS),
+        SignWhat::Define => fixed(&[
+            c"culhl=",
+            c"icon=",
+            c"linehl=",
+            c"numhl=",
+            c"text=",
+            c"texthl=",
+            c"priority=",
+        ]),
+        SignWhat::Place => fixed(&[
+            c"line=",
+            c"name=",
+            c"group=",
+            c"priority=",
+            c"file=",
+            c"buffer=",
+        ]),
         // `:sign place` with no id lists rather than places, so it takes
         // neither `line=` nor `name=`; `:sign unplace` and `:sign jump` take
         // the same three.
-        ExpandWhat::List | ExpandWhat::Unplace => nth(&[c"group=", c"file=", c"buffer="], idx),
-        ExpandWhat::SignNames => sign_nth_name(idx).map(Candidate::Owned),
-        ExpandWhat::SignGroups => {
-            let ns = number_as_int(sign_nth_group(idx)?);
-            let name = describe_ns(Handle::new(ns), b"");
-            Some(Candidate::Owned(
-                CString::new(name).expect("a namespace name is a C string's bytes"),
-            ))
-        }
-        ExpandWhat::Nothing => None,
+        SignWhat::List | SignWhat::Unplace => fixed(&[c"group=", c"file=", c"buffer="]),
+        SignWhat::SignNames => sign_names().into_iter().map(Candidate::Owned).collect(),
+        SignWhat::SignGroups => sign_groups()
+            .into_iter()
+            .map(|ns| {
+                let name = describe_ns(Handle::new(number_as_int(ns)), b"");
+                Candidate::Owned(
+                    CString::new(name).expect("a namespace name is a C string's bytes"),
+                )
+            })
+            .collect(),
+        SignWhat::Nothing => Vec::new(),
     }
 }
 
@@ -104,7 +93,7 @@ pub(crate) fn get_sign_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
 pub(crate) fn set_context_in_sign_cmd(expand: &mut Expand, arg: usize) {
     // Default: expand subcommand names.
     expand.context = ExpandContext::Sign;
-    EXPAND_WHAT.set(ExpandWhat::Subcmd);
+    expand.detail = Detail::Sign(SignWhat::Subcmd);
     expand.pattern = arg;
 
     let line = expand.line_cstr().to_bytes().to_vec();
@@ -143,19 +132,20 @@ pub(crate) fn set_context_in_sign_cmd(expand: &mut Expand, arg: usize) {
         // Before the `=`: an argument name, or whatever the subcommand
         // takes instead of one.
         expand.pattern = last;
-        EXPAND_WHAT.set(match cmd_idx {
-            SIGNCMD_DEFINE => ExpandWhat::Define,
+        let what = match cmd_idx {
+            SIGNCMD_DEFINE => SignWhat::Define,
             // `:sign place {id} ...` places and takes the full argument
             // list; `:sign place ...` lists and takes the short one.
-            SIGNCMD_PLACE if ascii_isdigit(c_int::from(at(begin_subcmd_args))) => ExpandWhat::Place,
-            SIGNCMD_PLACE => ExpandWhat::List,
-            SIGNCMD_LIST | SIGNCMD_UNDEFINE => ExpandWhat::SignNames,
-            SIGNCMD_JUMP | SIGNCMD_UNPLACE => ExpandWhat::Unplace,
+            SIGNCMD_PLACE if ascii_isdigit(c_int::from(at(begin_subcmd_args))) => SignWhat::Place,
+            SIGNCMD_PLACE => SignWhat::List,
+            SIGNCMD_LIST | SIGNCMD_UNDEFINE => SignWhat::SignNames,
+            SIGNCMD_JUMP | SIGNCMD_UNPLACE => SignWhat::Unplace,
             _ => {
                 expand.context = ExpandContext::Nothing;
-                ExpandWhat::Nothing
+                SignWhat::Nothing
             }
-        });
+        };
+        expand.detail = Detail::Sign(what);
         return;
     };
 
@@ -174,9 +164,9 @@ pub(crate) fn set_context_in_sign_cmd(expand: &mut Expand, arg: usize) {
         }
         SIGNCMD_PLACE => {
             if starts(c"name") {
-                EXPAND_WHAT.set(ExpandWhat::SignNames);
+                expand.detail = Detail::Sign(SignWhat::SignNames);
             } else if starts(c"group") {
-                EXPAND_WHAT.set(ExpandWhat::SignGroups);
+                expand.detail = Detail::Sign(SignWhat::SignGroups);
             } else if starts(c"file") {
                 expand.context = ExpandContext::Buffers;
             } else {
@@ -185,7 +175,7 @@ pub(crate) fn set_context_in_sign_cmd(expand: &mut Expand, arg: usize) {
         }
         SIGNCMD_UNPLACE | SIGNCMD_JUMP => {
             if starts(c"group") {
-                EXPAND_WHAT.set(ExpandWhat::SignGroups);
+                expand.detail = Detail::Sign(SignWhat::SignGroups);
             } else if starts(c"file") {
                 expand.context = ExpandContext::Buffers;
             } else {

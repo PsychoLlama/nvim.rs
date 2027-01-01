@@ -506,19 +506,17 @@ fn print_history_entry(text: &[u8], num: c_int, newest: bool) {
 
 /// Completion source for `:history` arguments: the one-character names,
 /// the long names, then "all".
-pub fn get_history_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    if let Some(&short) = SHORT_NAMES.get(idx) {
-        return Some(Candidate::Owned(
-            CString::new([short]).expect("a history name is not NUL"),
-        ));
-    }
-    let i = idx - SHORT_NAMES.len();
-    if let Some(name) = HISTORY_NAMES.get(i) {
-        return Some(Candidate::Borrowed(
-            CStr::from_bytes_with_nul(name).expect("a NUL-terminated literal"),
-        ));
-    }
-    (i == HIST_COUNT).then_some(Candidate::Borrowed(c"all"))
+pub fn get_history_arg(_expand: &Expand) -> Vec<Candidate> {
+    let short = SHORT_NAMES
+        .iter()
+        .map(|&name| Candidate::Owned(CString::new([name]).expect("a history name is not NUL")));
+    let long = HISTORY_NAMES.iter().map(|name| {
+        Candidate::Borrowed(CStr::from_bytes_with_nul(name).expect("a NUL-terminated literal"))
+    });
+    short
+        .chain(long)
+        .chain([Candidate::Borrowed(c"all")])
+        .collect()
 }
 
 /// One history entry copied for, or taken by, the shada writer and merger.

@@ -1993,6 +1993,17 @@ describe('completion', function()
     eq('Xcompletion-source', items[5].menu)
   end)
 
+  it('getcompletion() of mappings does not depend on an earlier command line', function()
+    command('nnoremap foobar x')
+    command('inoremap fooins y')
+    command('iabbrev fooabbr z')
+    eq({ 'foobar', 'fooins' }, fn.getcompletion('foo', 'mapping'))
+    -- A parsed command line says which modes it wants, for itself only.
+    eq({ 'foobar' }, fn.getcompletion('nunmap foo', 'cmdline'))
+    eq({ 'fooabbr' }, fn.getcompletion('iunabbrev foo', 'cmdline'))
+    eq({ 'foobar', 'fooins' }, fn.getcompletion('foo', 'mapping'))
+  end)
+
   it('no crash when complete_check() navigates after interrupt #40199', function()
     exec_lua(function()
       function _G.Omni(findstart)

@@ -274,9 +274,12 @@ fn alnum_lowered(b: u8) -> Option<u8> {
     b.is_ascii_alphanumeric().then(|| b.to_ascii_lowercase())
 }
 
-/// `:set fileencoding=<Tab>` completion: the `idx`th canonical name.
-pub fn get_encoding_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    ENCODINGS.get(idx).map(|enc| Candidate::Borrowed(enc.name))
+/// The canonical encoding names, for completion of `:set fileencoding=`.
+pub fn get_encoding_name(_expand: &Expand) -> Vec<Candidate> {
+    ENCODINGS
+        .iter()
+        .map(|enc| Candidate::Borrowed(enc.name))
+        .collect()
 }
 
 #[cfg(test)]

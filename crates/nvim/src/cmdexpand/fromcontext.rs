@@ -10,7 +10,8 @@
 
 use super::*;
 use crate::buffer::buf_name_matches;
-use crate::cmdexpand::defs::{CompleteListItemGetter, ExpandContext};
+use crate::cmdexpand::defs::Candidate;
+use crate::cmdexpand::defs::{Detail, ExpandContext, Generator};
 use crate::ex_docmd::expand_argopt;
 use crate::fuzzy::{FUZZY_SCORE_NONE, fuzzy_match_str};
 use crate::help::help_tag_matches;
@@ -26,7 +27,6 @@ use crate::regexp::{RE_MAGIC, vim_regexec};
 use crate::runtime::{RuntimeOpts, packadd_dir_matches, runtime_cmd_matches, runtime_dir_matches};
 use crate::search::ignorecase;
 use crate::strings::escaped_bytes;
-use crate::syntax::reset_expand_highlight;
 use crate::tag::tag_matches;
 use core::ffi::CStr;
 use std::ffi::CString;
@@ -94,7 +94,7 @@ pub(crate) fn expand_from_context(
             return help_tag_matches(arg);
         }
         ExpandContext::ShellCmd => return Some(expand_shellcmd(pat, flags)),
-        ExpandContext::OldSetting => return expand_old_setting(),
+        ExpandContext::OldSetting => return expand_old_setting(expand),
         ExpandContext::Buffers => return buf_name_matches(pat, options),
         ExpandContext::DiffBuffers => return buf_name_matches(pat, options | BUF_DIFF_FILTER),
         ExpandContext::Tags | ExpandContext::TagsListFiles => {
@@ -114,7 +114,13 @@ pub(crate) fn expand_from_context(
         ExpandContext::UserList => return expand_user_list(expand).map(|l| expand.keep_extras(l)),
         ExpandContext::UserLua => return expand_user_lua(expand).map(|l| expand.keep_extras(l)),
         ExpandContext::Packadd => return packadd_dir_matches(pat),
-        ExpandContext::Runtime => return runtime_cmd_matches(pat),
+        ExpandContext::Runtime => {
+            let flags = match expand.detail {
+                Detail::Runtime(flags) => flags,
+                _ => RuntimeOpts::NONE,
+            };
+            return runtime_cmd_matches(pat, flags);
+        }
         ExpandContext::PatternInBuf => return expand_pattern_in_buf(pat, expand.search_dir),
         _ => {}
     }
@@ -151,7 +157,7 @@ pub(crate) fn expand_from_context(
         }
         ExpandContext::StringSetting => expand_string_setting(expand, regmatch),
         ExpandContext::SettingSubtract => expand_setting_subtract(expand, regmatch),
-        ExpandContext::Mappings => expand_mappings(pat, regmatch),
+        ExpandContext::Mappings => expand_mappings(pat, expand, regmatch),
         ExpandContext::Argopt => expand_argopt(pat, expand, regmatch),
         ExpandContext::UserDefined => expand_user_defined(pat, expand, regmatch),
         _ => expand_other(pat, expand, regmatch),
@@ -160,9 +166,9 @@ pub(crate) fn expand_from_context(
 
 /// Expand a list of names.
 ///
-/// The generic command-line completion loop: `func` is called with rising
-/// indices until it answers `None`, each name is matched against `regmatch`
-/// (or scored by `fuzzy_match_str`), and the survivors are copied out.
+/// The generic command-line completion loop: each name `func` answers is
+/// matched against `regmatch` (or scored by `fuzzy_match_str`), and the
+/// survivors are copied out.
 ///
 /// `escaped` asks for spaces, tabs, backslashes and dots to be escaped in
 /// each match.
@@ -170,17 +176,25 @@ pub fn expand_generic(
     pat: &CStr,
     expand: &Expand,
     regmatch: &mut RegMatch,
-    func: CompleteListItemGetter,
+    func: Generator,
+    escaped: bool,
+) -> Vec<XString> {
+    expand_candidates(pat, expand, regmatch, func(expand), escaped)
+}
+
+/// [`expand_generic`] for a list that is already there.
+pub(crate) fn expand_candidates(
+    pat: &CStr,
+    expand: &Expand,
+    regmatch: &mut RegMatch,
+    names: Vec<Candidate>,
     escaped: bool,
 ) -> Vec<XString> {
     let fuzzy = cmdline_fuzzy_complete(pat.to_bytes());
     let mut found = Vec::new();
     let mut scored = Vec::new();
 
-    for i in 0.. {
-        let Some(candidate) = func(expand, i) else {
-            break; // end of list
-        };
+    for candidate in names {
         if candidate.is_empty() {
             continue; // skip empty strings
         }
@@ -256,14 +270,9 @@ pub fn expand_generic(
         }
     }
 
-    let found = if fuzzy {
+    if fuzzy {
         fuzzy_sorted(scored, funcsort)
     } else {
         found
-    };
-
-    // Reset the variables used for special highlight names expansion, so
-    // that they don't show up when getting normal highlight names by ID.
-    reset_expand_highlight();
-    found
+    }
 }

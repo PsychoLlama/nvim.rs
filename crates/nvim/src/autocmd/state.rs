@@ -63,7 +63,6 @@ state_record! {
     pub(super) AU_NEED_CLEAN: bool = false;
     pub(super) AUTOCMD_BLOCKED: c_int = 0;
     pub(super) AUTOCMD_NESTED: bool = false;
-    pub(super) AUTOCMD_INCLUDE_GROUPS: bool = false;
     pub(super) TERMRESPONSE_CHANGED: bool = false;
     /// The channel the `TermResponse` that arrived while autocommands were
     /// blocked came from.

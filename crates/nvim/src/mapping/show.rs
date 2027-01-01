@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::cmdexpand::Scored;
+use crate::cmdexpand::defs::Detail;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::fuzzy_sorted;
 use crate::cstr;
@@ -20,18 +21,32 @@ use crate::mbyte::Codepoint;
 use crate::memory::XString;
 use crate::message::msg_put_ascii;
 use crate::option::defs::CpoFlag;
+use crate::state::MAP_ALL_MODES;
 use crate::strings::has_char;
 use crate::types::CmdIdx;
 use crate::types::Key;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 
-/// What [`set_context_in_map_cmd`] worked out for the completion that
-/// follows: which modes to list, whether the command was an abbreviation
-/// one, and whether `<buffer>` was given.
-static EXPAND_MAPMODES: GlobalCell<c_int> = GlobalCell::new(0);
-static EXPAND_ISABBREV: GlobalCell<bool> = GlobalCell::new(false);
-static EXPAND_BUFFER: GlobalCell<bool> = GlobalCell::new(false);
+/// Which mappings a `:map` or `:abbreviate` completion offers.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct MapNames {
+    /// The modes to list.
+    modes: c_int,
+    /// Abbreviations rather than mappings.
+    abbr: bool,
+    /// Whether `<buffer>` was given.
+    buffer: bool,
+}
+
+impl MapNames {
+    /// What `:map` and `:map!` list between them: every mode's mappings.
+    const ALL: MapNames = MapNames {
+        modes: MAP_ALL_MODES,
+        abbr: false,
+        buffer: false,
+    };
+}
 
 /// Print one mapping in `:map`'s four columns: modes, LHS, flags, RHS.
 ///
@@ -205,19 +220,15 @@ pub fn set_context_in_map_cmd(
         return None;
     }
 
-    if isunmap {
-        let (mode, _) = get_map_mode(cmd.to_bytes(), forceit || isabbrev);
-        EXPAND_MAPMODES.set(mode);
+    let modes = if isunmap {
+        get_map_mode(cmd.to_bytes(), forceit || isabbrev).0
+    } else if isabbrev {
+        MODE_INSERT | MODE_CMDLINE
     } else {
-        let mut modes = MODE_INSERT | MODE_CMDLINE;
-        if !isabbrev {
-            modes |= MODE_VISUAL | MODE_SELECT | MODE_NORMAL | MODE_OP_PENDING;
-        }
-        EXPAND_MAPMODES.set(modes);
-    }
-    EXPAND_ISABBREV.set(isabbrev);
+        MODE_INSERT | MODE_CMDLINE | MODE_VISUAL | MODE_SELECT | MODE_NORMAL | MODE_OP_PENDING
+    };
     expand.context = ExpandContext::Mappings;
-    EXPAND_BUFFER.set(false);
+    let mut buffer = false;
 
     // Skip the map arguments; only `<buffer>` changes what is offered.
     let all = expand.line_cstr().to_bytes().get(arg..).unwrap_or_default();
@@ -226,7 +237,7 @@ pub fn set_context_in_map_cmd(
         for (i, word) in CONTEXT_ARGS.into_iter().enumerate() {
             if take_map_arg(&mut rest, word) {
                 if i == CONTEXT_ARG_BUFFER {
-                    EXPAND_BUFFER.set(true);
+                    buffer = true;
                 }
                 continue 'skip;
             }
@@ -234,6 +245,11 @@ pub fn set_context_in_map_cmd(
         break;
     }
     expand.pattern = arg + all.len() - rest.len();
+    expand.detail = Detail::Mappings(MapNames {
+        modes,
+        abbr: isabbrev,
+        buffer,
+    });
 
     None
 }
@@ -257,7 +273,19 @@ const EXPAND_ARG_BUFFER: usize = 4;
 /// completion of `:[un]map` and `:[un]abbrev` in all modes.
 ///
 /// Answers `Ok` if any matched, `Err` otherwise.
-pub fn expand_mappings(pat: &CStr, regmatch: &mut RegMatch) -> Option<Vec<XString>> {
+pub fn expand_mappings(
+    pat: &CStr,
+    expand: &Expand,
+    regmatch: &mut RegMatch,
+) -> Option<Vec<XString>> {
+    let MapNames {
+        modes,
+        abbr,
+        buffer,
+    } = match expand.detail {
+        Detail::Mappings(names) => names,
+        _ => MapNames::ALL,
+    };
     let fuzzy = cmdline_fuzzy_complete(pat.to_bytes());
 
     // Exactly one of these fills: `fuzzy` is fixed for the whole call.
@@ -287,7 +315,7 @@ pub fn expand_mappings(pat: &CStr, regmatch: &mut RegMatch) -> Option<Vec<XStrin
 
     // First search in map modifier arguments.
     for (i, word) in EXPAND_ARGS.into_iter().enumerate() {
-        if i == EXPAND_ARG_BUFFER && EXPAND_BUFFER.get() {
+        if i == EXPAND_ARG_BUFFER && buffer {
             continue;
         }
         if let Some(score) = matched(regmatch, word) {
@@ -298,14 +326,12 @@ pub fn expand_mappings(pat: &CStr, regmatch: &mut RegMatch) -> Option<Vec<XStrin
     // Then the mapping names themselves. Note that `<buffer>` only
     // redirects the *mapping* lookup: upstream reads the global
     // abbreviation list either way.
-    let abbr = EXPAND_ISABBREV.get();
-    let table = if !abbr && EXPAND_BUFFER.get() {
+    let table = if !abbr && buffer {
         MapTable::Buffer(Buf::current())
     } else {
         MapTable::Global
     };
     // The names first, out of the table's borrow: the matcher runs a regexp.
-    let modes = EXPAND_MAPMODES.get();
     let names: Vec<Vec<u8>> = table.with(|tables| {
         let shown = |mp: &&MapBlock| !mp.m_simplified && mp.m_mode & modes != 0;
         p_cpo(|cpo| {

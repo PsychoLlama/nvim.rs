@@ -15,6 +15,7 @@ use crate::message_fmt::msg_bytes;
 use crate::regexp::OwnedProg;
 use crate::semsg;
 use core::ffi::c_int;
+use std::rc::Rc;
 
 use super::*;
 use crate::cmdexpand::defs::{Candidate, ExpandContext};
@@ -180,59 +181,33 @@ fn cat_func_name(func: &UserFunc) -> Vec<u8> {
     }
 }
 
-/// Completion over the user functions: answers the `idx`th name, resuming
-/// from where the last call stopped.
-///
-/// Called with `idx` 0 first, then increasing; a change to the function
-/// table in between ends the walk.
-pub fn get_user_func_name(expand: &Expand, idx: usize) -> Option<Candidate> {
-    static DONE: GlobalCell<usize> = GlobalCell::new(0);
-    static CHANGED: GlobalCell<c_int> = GlobalCell::new(0);
-    // The cursor is a slot *index*, parked in a `static` across calls into
-    // the editor, which may change the table in between.
-    static SLOT: GlobalCell<usize> = GlobalCell::new(0);
-
-    if idx == 0 {
-        DONE.set(0);
-        SLOT.set(0);
-        CHANGED.set(func_table_changed());
-    }
-    if CHANGED.get() != func_table_changed() || DONE.get() >= func_table_used() {
-        return None;
-    }
-
-    if DONE.get() > 0 {
-        SLOT.set(SLOT.get() + 1);
-    }
-    DONE.set(DONE.get() + 1);
-    let func = loop {
-        if let Some(func) = func_at_slot(SLOT.get()) {
-            break func;
-        }
-        SLOT.set(SLOT.get() + 1);
+/// The user functions' names, for completion, but for dict functions and
+/// lambdas. Where a call can go, each has its `(` -- and `)`, when it takes no
+/// arguments.
+pub fn get_user_func_name(expand: &Expand) -> Vec<Candidate> {
+    let shown = |func: &Rc<UserFunc>| {
+        !func.has_flag(FuncFlags::DICT) && !func.name().as_bytes().starts_with(b"<lambda>")
     };
-    let name = func.name();
-
-    if func.has_flag(FuncFlags::DICT) || name.as_bytes().starts_with(b"<lambda>") {
-        // Don't show dict and lambda functions.
-        return Some(Candidate::Borrowed(c""));
-    }
-    if name.as_bytes().len() + 4 >= IOSIZE as usize {
-        // Prevent overflow.
-        return Some(Candidate::Owned(name.as_cstr().to_owned()));
-    }
-
-    let mut text = cat_func_name(&func);
-    if expand.context != ExpandContext::UserFunc {
-        text.push(b'(');
-        let body = func.body();
-        if !body.varargs && body.args.is_empty() {
-            text.push(b')');
-        }
-    }
-    Some(Candidate::Owned(
-        CString::new(text).expect("a function name holds no NUL"),
-    ))
+    all_funcs()
+        .into_iter()
+        .filter(shown)
+        .map(|func| {
+            let name = func.name();
+            if name.as_bytes().len() + 4 >= IOSIZE as usize {
+                // Upstream's buffer has no room for more.
+                return Candidate::Owned(name.as_cstr().to_owned());
+            }
+            let mut text = cat_func_name(&func);
+            if expand.context != ExpandContext::UserFunc {
+                text.push(b'(');
+                let body = func.body();
+                if !body.varargs && body.args.is_empty() {
+                    text.push(b')');
+                }
+            }
+            Candidate::Owned(CString::new(text).expect("a function name holds no NUL"))
+        })
+        .collect()
 }
 
 /// `:delfunction`.

@@ -1166,14 +1166,13 @@ CELL_COPY_OWNER = (
     # `Array` with a `Drop`. Neither is `Copy`, so there is no `get` on either
     # to count, and the one genuine move at each is `GlobalCell::take`.
     "CLIPBOARD",
-    "EXPAND_WHAT",
     "PROVIDER_CALLER_SCOPE",
     "COUNTED",
     # The `Object` cells, from phase 22's F-P22-53 audit at the close: every
     # `GlobalCell<ApiString>` and `GlobalCell<Object>` in the tree, listed
     # whether or not the value it happens to hold owns anything today, so the
     # register can be re-derived by grepping for those two types. `names`
-    # carries no site now -- `nth_lua_string` reads it through `with` and
+    # carries no site now -- `lua_strings` reads it through `with` and
     # `cache_lua_answer` frees the old answer with `replace` -- and is listed
     # so a `get` on it would be counted rather than discovered later.
     "METADATA",  # the API description; its arena is leaked, the tree shared
@@ -2255,6 +2254,7 @@ CAST_ALLOW_CLASSES = ("perimeter", "home")
 # A struct of six or more fields is a field bag, and is not a keeper unless a
 # measured hot path copies it -- then its row says so, with the number.
 COPY_KEEPERS = {
+    "crates/nvim/src/autocmd/events.rs::EventNames": "value",
     "crates/nvim/src/buffer/close.rs::Disposition": "value",
     "crates/nvim/src/buffer_updates.rs::Corner": "value",
     "crates/nvim/src/bufwrite/autocmds.rs::WriteMode": "value",
@@ -2276,6 +2276,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/ex_cmds/sort.rs::StringOrder": "value",
     "crates/nvim/src/ex_getln/line.rs::Cc": "handle: which command line, as a saved-stack index",
     "crates/nvim/src/extmark/mod.rs::Extent": "value",
+    "crates/nvim/src/highlight_group/list.rs::HighlightWords": "value",
     "crates/nvim/src/input/mapmatch.rs::Candidate": "value",
     "crates/nvim/src/input/mod.rs::GotcharsState": "value",
     "crates/nvim/src/indent/tabstop.rs::TabStops": "value",
@@ -2284,8 +2285,10 @@ COPY_KEEPERS = {
     "crates/nvim/src/lua/xdiff.rs::Hunk": "value",
     "crates/nvim/src/diff/mod.rs::DiffAlgorithm": "value",
     "crates/nvim/src/mapping/table.rs::MapAt": "value",
+    "crates/nvim/src/mapping/show.rs::MapNames": "value",
     "crates/nvim/src/mark/shift.rs::LineShift": "value",
     "crates/nvim/src/mark/adjust.rs::ColShift": "value",
+    "crates/nvim/src/menu/complete.rs::MenuNames": "value",
     "crates/cells/src/overrides.rs::Override": "value",
     "crates/unicode/src/text.rs::Prefix": "value",
     "crates/memfile/src/table.rs::BlockId": "value",
@@ -2297,6 +2300,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/normal/visual.rs::VisualSelection": "value",
     "crates/nvim/src/normal/visual.rs::VisualExtent": "value",
     "crates/nvim/src/option/check.rs::BinSave": "value",
+    "crates/nvim/src/option/expand.rs::OptionValue": "value",
     "crates/nvim/src/popupmenu/state.rs::PumWant": "value",
     "crates/nvim/src/quickfix/stack.rs::Qi": "value",
     "crates/nvim/src/quickfix/stack.rs::Qfl": "value",

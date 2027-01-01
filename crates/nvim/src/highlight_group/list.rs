@@ -9,6 +9,7 @@
 
 use crate::charset::skip;
 use crate::cmdexpand::defs::Candidate;
+use crate::cmdexpand::defs::{Detail, fixed};
 use crate::cstr;
 use crate::ex_docmd::cmdmod_filters_out;
 use crate::narrow::as_index;
@@ -18,7 +19,6 @@ use core::ffi::{CStr, c_int};
 use crate::charset::vim_strsize_cstr;
 use crate::cmdexpand::defs::{Expand, ExpandContext};
 use crate::eval::last_set_msg;
-use crate::highlight::state::{INCLUDE_DEFAULT, INCLUDE_LINK, INCLUDE_NONE};
 use crate::highlight::{HlAttrFlags, hl_get_font};
 use crate::input::state::GOT_INT;
 use crate::message::state::{MSG_COL, MSG_SILENT};
@@ -299,6 +299,17 @@ fn highlight_list_two(cnt: c_int, id: c_int) {
     );
 }
 
+/// The words a highlight group completion offers besides the groups.
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct HighlightWords {
+    /// `none`, for `:echohl` and `:match`.
+    pub(crate) none: bool,
+    /// `default`, for `:highlight`.
+    pub(crate) default: bool,
+    /// `link` and `clear`, for `:highlight`.
+    pub(crate) link: bool,
+}
+
 /// Completion for `:highlight`: group names, plus the subcommand words that
 /// could still be typed at this position. The argument starts at `arg` in
 /// the completion's line.
@@ -306,8 +317,11 @@ pub(crate) fn set_context_in_highlight_cmd(expand: &mut Expand, arg: usize) {
     // Default: expand group names.
     expand.context = ExpandContext::Highlight;
     expand.pattern = arg;
-    INCLUDE_LINK.set(2);
-    INCLUDE_DEFAULT.set(1);
+    expand.detail = Detail::Highlight(HighlightWords {
+        default: true,
+        link: true,
+        ..HighlightWords::default()
+    });
 
     let line = expand.line_cstr().to_bytes().to_vec();
     let at = |i: usize| line.get(i).copied().unwrap_or(0);
@@ -326,7 +340,10 @@ pub(crate) fn set_context_in_highlight_cmd(expand: &mut Expand, arg: usize) {
     }
 
     // Past "default" or the group name.
-    INCLUDE_DEFAULT.set(0);
+    expand.detail = Detail::Highlight(HighlightWords {
+        link: true,
+        ..HighlightWords::default()
+    });
     if b"default".starts_with(&line[arg..p]) {
         arg = skipwhite(p);
         expand.pattern = arg;
@@ -337,7 +354,7 @@ pub(crate) fn set_context_in_highlight_cmd(expand: &mut Expand, arg: usize) {
     }
 
     // Past the group name.
-    INCLUDE_LINK.set(0);
+    expand.detail = Detail::None;
     if at(arg + 1) == b'i' && at(arg) == b'N' {
         highlight_list();
     }
@@ -356,41 +373,33 @@ pub(crate) fn set_context_in_highlight_cmd(expand: &mut Expand, arg: usize) {
     }
 }
 
-/// `expand_generic`'s callback: the `idx`th completion candidate.
-pub(crate) fn get_highlight_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    let idx = c_int::try_from(idx).ok()?;
-    let name = get_highlight_name_ext(idx, true)?;
-    Some(Candidate::Owned(name.to_owned()))
+/// The highlight groups that are not cleared, then whichever of `none`,
+/// `default`, `link` and `clear` the command takes here.
+pub(crate) fn get_highlight_name(expand: &Expand) -> Vec<Candidate> {
+    let words = match expand.detail {
+        Detail::Highlight(words) => words,
+        _ => HighlightWords::default(),
+    };
+    let mut names: Vec<Candidate> = (1..=highlight_num_groups())
+        .map(group)
+        .filter(|group| !group.cleared)
+        .map(|group| Candidate::Borrowed(group.name))
+        .collect();
+    if words.none {
+        names.push(Candidate::Borrowed(c"none"));
+    }
+    if words.default {
+        names.push(Candidate::Borrowed(c"default"));
+    }
+    if words.link {
+        names.extend(fixed(&[c"link", c"clear"]));
+    }
+    names
 }
 
-/// The `idx`th completion candidate: the group names first, then whichever of
-/// `none`/`default`/`link`/`clear` the `include_*` flags allow.
-///
-/// A cleared group answers `""` rather than NULL, which would end the walk:
-/// entries are never removed from the table, only cleared.
-pub(crate) fn get_highlight_name_ext(idx: c_int, skip_cleared: bool) -> Option<&'static CStr> {
-    if idx < 0 {
-        return None;
-    }
-    let groups = highlight_num_groups();
-    if skip_cleared && idx < groups && group(idx + 1).cleared {
-        return Some(c"");
-    }
-
-    let none = INCLUDE_NONE.get();
-    let default = INCLUDE_DEFAULT.get();
-    let link = INCLUDE_LINK.get();
-    if idx == groups && none != 0 {
-        Some(c"none")
-    } else if idx == groups + none && default != 0 {
-        Some(c"default")
-    } else if idx == groups + none + default && link != 0 {
-        Some(c"link")
-    } else if idx == groups + none + default + 1 && link != 0 {
-        Some(c"clear")
-    } else if idx >= groups {
-        None
-    } else {
-        Some(group(idx + 1).name)
-    }
+/// The name of the highlight group with id `id`, or `None` when there is none.
+pub(crate) fn highlight_name(id: c_int) -> Option<&'static CStr> {
+    (1..=highlight_num_groups())
+        .contains(&id)
+        .then(|| group(id).name)
 }

@@ -24,11 +24,10 @@ use crate::eval::userfunc::{
 use crate::eval::vars::{cat_prefix_varname, get_user_var_name};
 use crate::eval::window::find_win_by_nr_or_id;
 use crate::ex_cmds::check_secure;
-use crate::global_cell::GlobalCell;
 use crate::guard::Suppress;
 use crate::message::{E_INVALWINDOW, emsg};
 use crate::message_fmt::{msg_cstr, msg_cstr_opt};
-use crate::narrow::{as_index, number_as_int};
+use crate::narrow::number_as_int;
 use crate::option::SavedCpo;
 use crate::option::vars::{P_MAGIC, p_magic};
 use crate::semsg;
@@ -160,60 +159,37 @@ pub(crate) fn call_internal_method_named(
     FCERR_NONE
 }
 
-/// Command-line completion over builtin function names.
-///
-/// The user's own functions come first, then the builtins, and `idx == 0`
-/// starts the walk over. The answer for a builtin is `name(` -- or `name()`
-/// when it takes no arguments.
-pub fn get_function_name(expand: &Expand, idx: usize) -> Option<Candidate> {
-    /// How far into the builtin table the walk has got. Negative while the
-    /// user's own functions are still being offered.
-    static BUILTIN_IDX: GlobalCell<c_int> = GlobalCell::new(-1);
-
-    if idx == 0 {
-        BUILTIN_IDX.set(-1);
-    }
-    if BUILTIN_IDX.get() < 0
-        && let Some(name) = get_user_func_name(expand, idx)
-    {
-        // A plain global name completed after a `g:` prefix has to come
-        // back with the prefix on it.
-        let first = name.to_bytes().first().copied();
-        if first.is_some_and(|c| c != b'<') && expand.pattern_starts_with(b"g:") {
-            return Some(cat_prefix_varname(b'g', &name));
+/// The function names, for completion: the user's own, then the builtins,
+/// each `name(` -- or `name()` when it takes no arguments.
+pub fn get_function_name(expand: &Expand) -> Vec<Candidate> {
+    // A plain global name completed after a `g:` prefix has to come back with
+    // the prefix on it.
+    let prefixed = expand.pattern_starts_with(b"g:");
+    let mut names = get_user_func_name(expand);
+    for name in &mut names {
+        if prefixed && name.to_bytes().first().is_some_and(|&c| c != b'<') {
+            *name = cat_prefix_varname(b'g', name);
         }
-        return Some(name);
     }
-
-    BUILTIN_IDX.set(BUILTIN_IDX.get() + 1);
-    let builtin = &BUILTINS[as_index(BUILTIN_IDX.get())];
-    let mut name = builtin.name?.to_bytes().to_vec();
-    name.push(b'(');
-    if builtin.arity.max() == Some(0) {
-        name.push(b')');
-    }
-    Some(Candidate::Owned(
-        CString::new(name).expect("a function name holds no NUL"),
-    ))
+    names.extend(BUILTINS.iter().map_while(|builtin| {
+        let mut name = builtin.name?.to_bytes().to_vec();
+        name.push(b'(');
+        if builtin.arity.max() == Some(0) {
+            name.push(b')');
+        }
+        Some(Candidate::Owned(
+            CString::new(name).expect("a function name holds no NUL"),
+        ))
+    }));
+    names
 }
 
-/// Command-line completion over anything an expression may name: the
-/// functions above, then the user's variables.
-pub fn get_expr_name(expand: &Expand, idx: usize) -> Option<Candidate> {
-    /// How far into the variable list the walk has got. Negative while the
-    /// functions are still being offered.
-    static VAR_IDX: GlobalCell<c_int> = GlobalCell::new(-1);
-
-    if idx == 0 {
-        VAR_IDX.set(-1);
-    }
-    if VAR_IDX.get() < 0
-        && let Some(name) = get_function_name(expand, idx)
-    {
-        return Some(name);
-    }
-    VAR_IDX.set(VAR_IDX.get() + 1);
-    get_user_var_name(expand, as_index(VAR_IDX.get()))
+/// Anything an expression may name, for completion: the functions, then the
+/// variables.
+pub fn get_expr_name(expand: &Expand) -> Vec<Candidate> {
+    let mut names = get_function_name(expand);
+    names.extend(get_user_var_name(expand));
+    names
 }
 
 /// Whether a builtin's first argument is "true" in the loose sense the

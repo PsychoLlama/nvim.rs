@@ -3,23 +3,17 @@
 #![forbid(unsafe_code)]
 
 use crate::charset::skip;
-use crate::cmdexpand::defs::Expand;
-use crate::cmdexpand::defs::{Candidate, ExpandContext};
-use crate::global_cell::GlobalCell;
-use crate::highlight::state::INCLUDE_DEFAULT;
-use crate::highlight::state::INCLUDE_LINK;
-use crate::highlight::state::INCLUDE_NONE;
+use crate::cmdexpand::defs::{Candidate, Detail, Expand, ExpandContext, fixed};
+use crate::highlight_group::HighlightWords;
 use crate::syntax::SUBCOMMANDS;
-use crate::syntax::cur_cluster_count;
 use crate::syntax::cur_syn_block;
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 use std::ffi::CString;
 
-/// What the next `get_syntax_name` call should offer, which
-/// `set_context_in_syntax_cmd` decides from the part of the command already
+/// What a `:syntax` completion offers, by the part of the command already
 /// typed.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
-enum ExpandWhat {
+pub(crate) enum SyntaxWhat {
     /// `:syntax` subcommand names.
     SubCmd,
     /// `:syntax case` arguments.
@@ -32,21 +26,15 @@ enum ExpandWhat {
     Cluster,
 }
 
-static EXPAND_WHAT: GlobalCell<ExpandWhat> = GlobalCell::new(ExpandWhat::SubCmd);
-
-/// Done expanding: forget what `:highlight` completion was asked to include.
-pub(crate) fn reset_expand_highlight() {
-    INCLUDE_NONE.set(0);
-    INCLUDE_DEFAULT.set(0);
-    INCLUDE_LINK.set(0);
-}
-
 /// Command-line completion for `:match` and `:echohl`: highlight group names,
 /// plus `None`. The argument starts at `arg` in the completion's line.
 pub(crate) fn set_context_in_echohl_cmd(expand: &mut Expand, arg: usize) {
     expand.context = ExpandContext::Highlight;
     expand.pattern = arg;
-    INCLUDE_NONE.set(1);
+    expand.detail = Detail::Highlight(HighlightWords {
+        none: true,
+        ..HighlightWords::default()
+    });
 }
 
 /// Command-line completion for `:syntax`, whose argument starts at `arg` in
@@ -54,10 +42,8 @@ pub(crate) fn set_context_in_echohl_cmd(expand: &mut Expand, arg: usize) {
 pub(crate) fn set_context_in_syntax_cmd(expand: &mut Expand, arg: usize) {
     // Default: expand subcommands.
     expand.context = ExpandContext::Syntax;
-    EXPAND_WHAT.set(ExpandWhat::SubCmd);
+    expand.detail = Detail::Syntax(SyntaxWhat::SubCmd);
     expand.pattern = arg;
-    INCLUDE_LINK.set(0);
-    INCLUDE_DEFAULT.set(0);
 
     let line = expand.line_cstr().to_bytes().to_vec();
     let at = |i: usize| line.get(i).copied().unwrap_or(0);
@@ -81,15 +67,15 @@ pub(crate) fn set_context_in_syntax_cmd(expand: &mut Expand, arg: usize) {
     if at(skiptowhite(expand.pattern)) != 0 {
         expand.context = ExpandContext::Nothing;
     } else if first_word_is(c"case") {
-        EXPAND_WHAT.set(ExpandWhat::Case);
+        expand.detail = Detail::Syntax(SyntaxWhat::Case);
     } else if first_word_is(c"spell") {
-        EXPAND_WHAT.set(ExpandWhat::Spell);
+        expand.detail = Detail::Syntax(SyntaxWhat::Spell);
     } else if first_word_is(c"sync") {
-        EXPAND_WHAT.set(ExpandWhat::Sync);
+        expand.detail = Detail::Syntax(SyntaxWhat::Sync);
     } else if first_word_is(c"list") {
         p = skipwhite(p);
         if at(p) == b'@' {
-            EXPAND_WHAT.set(ExpandWhat::Cluster);
+            expand.detail = Detail::Syntax(SyntaxWhat::Cluster);
         } else {
             expand.context = ExpandContext::Highlight;
         }
@@ -118,31 +104,29 @@ const SYNC_ARGS: [&CStr; 10] = [
     c"region",
 ];
 
-/// `expand_generic`'s callback: the `idx`th completion candidate, or `None`
-/// past the end.
-pub(crate) fn get_syntax_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    let nth = |names: &[&'static CStr]| names.get(idx).map(|&name| Candidate::Borrowed(name));
-    match EXPAND_WHAT.get() {
-        ExpandWhat::SubCmd => SUBCOMMANDS
-            .get(idx)
-            .map(|sub| Candidate::Borrowed(sub.name)),
-        ExpandWhat::Case => nth(&CASE_ARGS),
-        ExpandWhat::Spell => nth(&SPELL_ARGS),
-        ExpandWhat::Sync => nth(&SYNC_ARGS),
-        ExpandWhat::Cluster => {
-            if c_int::try_from(idx).ok()? >= cur_cluster_count() {
-                return None;
-            }
-            let block = cur_syn_block();
-            let held = block.read();
-            let name = &held.syntax.clusters()[idx].scl_name;
-            let mut text = Vec::with_capacity(name.count_bytes() + 1);
-            text.push(b'@');
-            text.extend_from_slice(name.to_bytes());
-            drop(held);
-            Some(Candidate::Owned(
-                CString::new(text).expect("a cluster name holds no NUL"),
-            ))
-        }
+/// The candidates of a `:syntax` completion.
+pub(crate) fn get_syntax_name(expand: &Expand) -> Vec<Candidate> {
+    let what = match expand.detail {
+        Detail::Syntax(what) => what,
+        _ => SyntaxWhat::SubCmd,
+    };
+    match what {
+        SyntaxWhat::SubCmd => SUBCOMMANDS
+            .iter()
+            .map(|sub| Candidate::Borrowed(sub.name))
+            .collect(),
+        SyntaxWhat::Case => fixed(&CASE_ARGS),
+        SyntaxWhat::Spell => fixed(&SPELL_ARGS),
+        SyntaxWhat::Sync => fixed(&SYNC_ARGS),
+        SyntaxWhat::Cluster => cur_syn_block()
+            .read()
+            .syntax
+            .clusters()
+            .iter()
+            .map(|cluster| {
+                let text = [b"@", cluster.scl_name.to_bytes()].concat();
+                Candidate::Owned(CString::new(text).expect("a cluster name holds no NUL"))
+            })
+            .collect(),
     }
 }

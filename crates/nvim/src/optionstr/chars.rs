@@ -637,20 +637,20 @@ pub fn did_set_chars_option(args: &mut OptSet) -> Result<(), OptError> {
     }
 }
 
-/// Enumerate the field names of 'fillchars', for completion.
-pub fn get_fillchars_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    field_name(&FCS_TAB, idx)
+/// The field names of 'fillchars', for completion.
+pub fn get_fillchars_name(_expand: &Expand) -> Vec<Candidate> {
+    field_names(&FCS_TAB)
 }
 
-/// Enumerate the field names of 'listchars', for completion.
-pub fn get_listchars_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    field_name(&LCS_TAB, idx)
+/// The field names of 'listchars', for completion.
+pub fn get_listchars_name(_expand: &Expand) -> Vec<Candidate> {
+    field_names(&LCS_TAB)
 }
 
-/// The `idx`th field name, or null once the table has run out — which is
-/// how `expand_generic` learns the list has ended.
-fn field_name(tab: &'static [Field], idx: usize) -> Option<Candidate> {
-    tab.get(idx).map(|field| Candidate::Borrowed(field.name))
+fn field_names(tab: &'static [Field]) -> Vec<Candidate> {
+    tab.iter()
+        .map(|field| Candidate::Borrowed(field.name))
+        .collect()
 }
 
 /// Would the current 'fillchars' and 'listchars' still be accepted?

@@ -202,9 +202,6 @@ pub(crate) enum FiletypeWhat {
     OnOff,
 }
 
-static FILETYPE_EXPAND_WHAT: GlobalCell<FiletypeWhat> = GlobalCell::new(FiletypeWhat::All);
-static BREAKPT_EXPAND_WHAT: GlobalCell<BreakptWhat> = GlobalCell::new(BreakptWhat::Add);
-
 /// A match `fuzzy_match_str` scored, numbered in the order it was found.
 #[derive(Debug)]
 pub(crate) struct Scored {

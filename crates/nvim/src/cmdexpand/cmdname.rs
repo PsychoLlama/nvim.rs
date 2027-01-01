@@ -13,6 +13,7 @@ use crate::ascii::CTRL_V;
 use crate::ascii::{TAB, ascii_isspace};
 use crate::autocmd::aucmd_set_expand_context;
 use crate::charset::skip;
+use crate::cmdexpand::defs::Detail;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
 use crate::eval::set_context_for_expression;
@@ -639,10 +640,8 @@ pub fn set_cmd_context(expand: &mut Expand, line: &[u8], col: c_int, use_ccline:
     let snapshot = expand.line.clone();
     let text = snapshot.as_cstr();
 
-    // A previous `:filetype`/`:breakdel` completion's state is not this
-    // one's.
-    FILETYPE_EXPAND_WHAT.set(FiletypeWhat::All);
-    BREAKPT_EXPAND_WHAT.set(BreakptWhat::Add);
+    // A previous completion's state is not this one's.
+    expand.detail = Detail::None;
 
     if use_ccline && ccline.cmdfirstc() == b'=' {
         // Pass CmdIdx::SIZE because there is no real command.

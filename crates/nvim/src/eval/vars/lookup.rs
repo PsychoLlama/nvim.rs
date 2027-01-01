@@ -31,85 +31,49 @@ pub(crate) fn cat_prefix_varname(prefix: u8, name: &CStr) -> Candidate {
     Candidate::Owned(CString::new(out).expect("a variable name holds no NUL"))
 }
 
-/// The `idx`-th variable name for command-line completion, or `None` when
-/// there are no more.
-///
-/// This is a generator, not a function: `idx == 0` restarts the walk and
-/// every later call resumes it, so the cursor into each scope lives in a
-/// `static`.  The five scopes are visited in turn -- `g:`, `b:`, `w:`, `t:`,
-/// then the whole `v:` table -- and only `g:` answers a bare name, because
+/// The variable names, for completion: the five scopes in turn -- `g:`, `b:`,
+/// `w:`, `t:`, then `v:` -- of which only `g:` answers bare names, because
 /// that is the scope an unprefixed one completes in.
-pub fn get_user_var_name(expand: &Expand, idx: usize) -> Option<Candidate> {
-    static GDONE: GlobalCell<size_t> = GlobalCell::new(0);
-    static BDONE: GlobalCell<size_t> = GlobalCell::new(0);
-    static WDONE: GlobalCell<size_t> = GlobalCell::new(0);
-    static TDONE: GlobalCell<size_t> = GlobalCell::new(0);
-    static VIDX: GlobalCell<size_t> = GlobalCell::new(0);
-    /// The hashtab cursor, shared by the four hashtab scopes: only one of
-    /// them is being walked at a time.
-    ///
-    /// A slot *index*, parked across calls into the editor: the table's
-    /// small run lives inside the table, so a pointer cursor would not
-    /// survive the next mutation of it.
-    static SLOT: GlobalCell<usize> = GlobalCell::new(0);
-
-    if idx == 0 {
-        GDONE.set(0);
-        BDONE.set(0);
-        WDONE.set(0);
-        TDONE.set(0);
-        VIDX.set(0);
-    }
-
-    // One step through `dict`: the first call starts at the array, every
-    // later one advances past the slot the previous call answered and then
-    // skips the empty and removed ones. The key is copied out.
-    let step = |done: &GlobalCell<size_t>, dict: Option<DictRef>| -> Option<CString> {
-        let dict = dict?;
-        let n = done.get();
-        if n >= dict.read().len() {
-            return None;
-        }
-        done.set(n + 1);
-        let mut at = if n == 0 { 0 } else { SLOT.get() + 1 };
-        // The table holds `ht_used > n` live items, so a kept slot is still
-        // ahead of the cursor.
-        let key = loop {
-            if let Some(item) = dict.read().item_at(at) {
-                break item.key().to_vec();
-            }
-            at += 1;
-        };
-        SLOT.set(at);
-        Some(CString::new(key).expect("a variable name holds no NUL"))
+pub fn get_user_var_name(expand: &Expand) -> Vec<Candidate> {
+    // Copies, so that no dictionary stays borrowed.
+    let keys = |dict: Option<DictRef>| -> Vec<CString> {
+        dict.iter()
+            .flat_map(|dict| {
+                let dict = dict.read();
+                dict.items()
+                    .map(|item| CString::new(item.key()).expect("a variable name holds no NUL"))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     };
 
-    if let Some(key) = step(&GDONE, Some(globvar_dict())) {
-        if expand.pattern_starts_with(b"g:") {
-            return Some(cat_prefix_varname(b'g', &key));
-        }
-        return Some(Candidate::Owned(key));
-    }
     // The window this completes for is the one the command line was
     // opened over, which is `prevwin` while the command-line window is
     // current.
     let win = prevwin_curwin();
-    let bvars = win.buffer().read().b_bufvar.di_tv.dict_handle();
-    if let Some(key) = step(&BDONE, bvars) {
-        return Some(cat_prefix_varname(b'b', &key));
+    let scopes = [
+        (b'g', Some(globvar_dict())),
+        (b'b', win.buffer().read().b_bufvar.di_tv.dict_handle()),
+        (b'w', win.read().w_winvar.di_tv.dict_handle()),
+        (b't', TabPage::current().vars()),
+    ];
+    let bare_globals = !expand.pattern_starts_with(b"g:");
+    let mut names = Vec::new();
+    for (prefix, dict) in scopes {
+        names.extend(keys(dict).into_iter().map(|key| {
+            if prefix == b'g' && bare_globals {
+                Candidate::Owned(key)
+            } else {
+                cat_prefix_varname(prefix, &key)
+            }
+        }));
     }
-    let wvars = win.read().w_winvar.di_tv.dict_handle();
-    if let Some(key) = step(&WDONE, wvars) {
-        return Some(cat_prefix_varname(b'w', &key));
-    }
-    let tvars = TabPage::current().vars();
-    if let Some(key) = step(&TDONE, tvars) {
-        return Some(cat_prefix_varname(b't', &key));
-    }
-    let v = VIDX.get();
-    let vv = Vv::try_from(v).ok()?;
-    VIDX.set(v + 1);
-    Some(cat_prefix_varname(b'v', get_vim_var_name(vv)))
+    names.extend(
+        (0..)
+            .map_while(|v| Vv::try_from(v).ok())
+            .map(|vv| cat_prefix_varname(b'v', get_vim_var_name(vv))),
+    );
+    names
 }
 
 /// Read the variable `name` into `result`, reporting E121 if it does not

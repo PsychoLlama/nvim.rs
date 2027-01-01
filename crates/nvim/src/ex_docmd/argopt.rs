@@ -38,7 +38,7 @@ use i18n::ngettext;
 
 use crate::os::fs::{CFile, dir_exists, os_mkdir, os_strerror, path_exists};
 
-use crate::cmdexpand::defs::{CompleteListItemGetter, Expand};
+use crate::cmdexpand::defs::{Expand, Generator, fixed};
 use crate::os::libc::int32_t;
 use crate::regexp::RegMatch;
 use crate::types::{CmdModFlags, EcmdCmd, ExArg, Failed};
@@ -94,9 +94,8 @@ pub(crate) fn get_bad_opt(value: &[u8]) -> Result<c_int, Failed> {
 }
 
 /// The completion candidates for `++bad=`.
-pub(crate) fn get_bad_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    const VALUES: [&CStr; 3] = [c"?", c"keep", c"drop"];
-    VALUES.get(idx).map(|&v| Candidate::Borrowed(v))
+pub(crate) fn get_bad_name(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&[c"?", c"keep", c"drop"])
 }
 
 /// Read one `++opt` or `++opt=value` argument off the front of `args.arg`.
@@ -205,8 +204,8 @@ enum Opt {
 }
 
 /// The completion candidates for `++`.
-pub(crate) fn get_argopt_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    const VALUES: [&CStr; 7] = [
+pub(crate) fn get_argopt_name(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&[
         c"fileformat=",
         c"encoding=",
         c"binary",
@@ -214,8 +213,7 @@ pub(crate) fn get_argopt_name(_expand: &Expand, idx: usize) -> Option<Candidate>
         c"bad=",
         c"edit",
         c"p",
-    ];
-    VALUES.get(idx).map(|&v| Candidate::Borrowed(v))
+    ])
 }
 
 /// Complete a `++opt` argument: the option names, or the values of the one
@@ -226,7 +224,7 @@ pub fn expand_argopt(pat: &CStr, expand: &Expand, rmp: &mut RegMatch) -> Option<
     let at = expand.pattern;
     if at > 0 && expand.line.get(at - 1) == Some(&b'=') {
         let name = &expand.line[..at - 1];
-        let cb: CompleteListItemGetter = if name.ends_with(b"ff") || name.ends_with(b"fileformat") {
+        let cb: Generator = if name.ends_with(b"ff") || name.ends_with(b"fileformat") {
             get_fileformat_name
         } else if name.ends_with(b"enc") || name.ends_with(b"encoding") {
             get_encoding_name

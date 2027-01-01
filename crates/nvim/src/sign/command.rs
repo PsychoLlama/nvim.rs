@@ -149,7 +149,7 @@ pub(crate) fn sign_list_defined(sign: &Sign) {
     for (label, id) in labels.into_iter().zip(ids) {
         if id > 0 {
             msg_str(label);
-            msg_str(get_highlight_name_ext(id - 1, false).unwrap_or(c"NONE"));
+            msg_str(highlight_name(id).unwrap_or(c"NONE"));
         }
     }
 }

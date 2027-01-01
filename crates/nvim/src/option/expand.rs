@@ -3,12 +3,9 @@
 //! [`set_context_in_set_cmd`] is the parse: it works out which option the
 //! cursor is inside, whether the cursor is on the name or on the value, and
 //! for a value where the current item starts. What it decides is left in
-//! the `expand_option_*` cells for the `Expand*` functions below, which the
-//! command-line code calls back once it knows what kind of completion it
+//! the context as an [`OptionValue`] for the `expand_*` functions below, which
+//! the command-line code calls back once it knows what kind of completion it
 //! wants.
-//!
-//! Those cells are the state this module keeps between the two halves;
-//! nothing else reads them.
 
 #![forbid(unsafe_code)]
 
@@ -20,10 +17,10 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
 use std::ffi::CString;
 
-use crate::cmdexpand::defs::{BackslashEscape, Expand, ExpandContext, XpPrefix};
+use crate::cmdexpand::defs::{BackslashEscape, Detail, Expand, ExpandContext, XpPrefix};
 use crate::cmdexpand::{Scored, cmdline_fuzzy_complete, fuzzy_sorted};
+use crate::cstr;
 use crate::ex_docmd::state::ESCAPE_CHARS;
-use crate::global_cell::GlobalCell;
 use crate::memory::XString;
 use crate::option::defs::{OptExpand, OptIndex, OptVal, OptionSetFlags};
 use crate::options::{
@@ -43,18 +40,32 @@ use super::{
     option_has_type, option_value_text, option_var, slot_value,
 };
 
-/// What [`set_context_in_set_cmd`] worked out, for the `Expand*` half.
-///
-/// `IDX` is `OPT_INVALID` for a terminal option, whose two-letter name is
-/// spelled into `NAME` instead — the whole four bytes at a time, since the
-/// first two are always `t_`; a zero byte ends the name early.
-static IDX: GlobalCell<OptIndex> = GlobalCell::new(OPT_INVALID);
-static NAME: GlobalCell<[u8; 4]> = GlobalCell::new(*b"t_\0\0");
-static START_COL: GlobalCell<usize> = GlobalCell::new(0);
-static FLAGS: GlobalCell<OptionSetFlags> = GlobalCell::new(OptionSetFlags::NONE);
-/// Whether the operator was `+=` or `^=`, which means the current value is
-/// not a candidate to offer back.
-static APPEND: GlobalCell<bool> = GlobalCell::new(false);
+/// Which option's value is being completed, and how: what
+/// [`set_context_in_set_cmd`] worked out, for the `expand_*` half.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct OptionValue {
+    /// `OPT_INVALID` for a terminal option.
+    idx: OptIndex,
+    /// A terminal option's name, `t_xx`: a zero byte ends it early.
+    name: [u8; 4],
+    /// Where the value starts in the line.
+    start: usize,
+    /// The scope the command sets.
+    flags: OptionSetFlags,
+    /// Whether the operator was `+=` or `^=`, which means the current value is
+    /// not a candidate to offer back.
+    append: bool,
+}
+
+impl OptionValue {
+    /// The one `expand` completes, or `None` when it is not a value.
+    fn of(expand: &Expand) -> Option<OptionValue> {
+        match expand.detail {
+            Detail::Option(value) => Some(value),
+            _ => None,
+        }
+    }
+}
 
 /// The option's value -- `val`, or the option's own global value -- with
 /// `$VAR` and `~` expanded, or `None` when there was nothing to expand.
@@ -91,7 +102,6 @@ pub(crate) fn option_expand(opt_idx: OptIndex, val: Option<&CStr>) -> Option<XSt
 /// Work out what the cursor is sitting on in a `:set` command line whose
 /// argument starts at `arg`, and leave `expand` describing what to complete.
 pub(crate) fn set_context_in_set_cmd(expand: &mut Expand, arg: usize, opt_flags: OptionSetFlags) {
-    FLAGS.set(opt_flags);
     // The line as it stands while the context is worked out: cut at the
     // cursor.
     let line = expand.line.to_vec();
@@ -141,20 +151,20 @@ pub(crate) fn set_context_in_set_cmd(expand: &mut Expand, arg: usize, opt_flags:
     expand.pattern = p;
     let arg = p;
 
-    let Some((nextchar, opt_idx, flags, is_term_option)) =
-        take_option_name(expand, &line, arg, &mut p)
+    let Some((nextchar, opt_idx, flags, term_name)) = take_option_name(expand, &line, arg, &mut p)
     else {
         return;
     };
+    let is_term_option = term_name.is_some();
 
     // `-=`, `+=` and `^=` complete like `=`, but the current value is
     // only worth offering back for `-=`.
     let mut nextchar = nextchar;
-    APPEND.set(false);
+    let mut append = false;
     let mut subtract = false;
     if matches!(nextchar, b'-' | b'+' | b'^') && at(p + 1) == b'=' {
         subtract = nextchar == b'-';
-        APPEND.set(matches!(nextchar, b'+' | b'^'));
+        append = matches!(nextchar, b'+' | b'^');
         p += 1;
         nextchar = b'=';
     }
@@ -164,9 +174,15 @@ pub(crate) fn set_context_in_set_cmd(expand: &mut Expand, arg: usize, opt_flags:
     }
 
     // Everything below completes the *value*, after the `=` or `:`.
-    IDX.set(if is_term_option { OPT_INVALID } else { opt_idx });
+    let idx = if is_term_option { OPT_INVALID } else { opt_idx };
     expand.pattern = p + 1;
-    START_COL.set(p + 1);
+    expand.detail = Detail::Option(OptionValue {
+        idx,
+        name: term_name.unwrap_or_default(),
+        start: p + 1,
+        flags: opt_flags,
+        append,
+    });
 
     // Three options reuse another command's completion wholesale.
     let borrowed = match opt_idx {
@@ -183,7 +199,7 @@ pub(crate) fn set_context_in_set_cmd(expand: &mut Expand, arg: usize, opt_flags:
     if subtract {
         expand.context = ExpandContext::SettingSubtract;
         return;
-    } else if IDX.get() != OPT_INVALID && get_option(IDX.get()).opt_expand_cb.is_some() {
+    } else if idx != OPT_INVALID && get_option(idx).opt_expand_cb.is_some() {
         expand.context = ExpandContext::StringSetting;
     } else if at(expand.pattern) == 0 {
         expand.context = ExpandContext::OldSetting;
@@ -212,7 +228,7 @@ pub(crate) fn set_context_in_set_cmd(expand: &mut Expand, arg: usize, opt_flags:
     if opt_idx == OPT_SPELLSUGGEST {
         if line[expand.pattern..].starts_with(b"file:") {
             expand.pattern += 5;
-        } else if get_option(IDX.get()).opt_expand_cb.is_some() {
+        } else if get_option(idx).opt_expand_cb.is_some() {
             expand.context = ExpandContext::StringSetting;
         }
     }
@@ -232,14 +248,14 @@ fn backslashes_before(line: &[u8], start: usize, at: usize) -> usize {
 /// it. `None` means the cursor is still inside the name, so the name itself
 /// is what to complete and `expand` has been left saying so.
 ///
-/// Returns the character after the name, the option, its flags, and whether
-/// it was one of the `t_xx` terminal names — which have no table row.
+/// Returns the character after the name, the option, its flags, and the name
+/// when it was one of the `t_xx` terminal ones — which have no table row.
 fn take_option_name(
     expand: &mut Expand,
     line: &[u8],
     arg: usize,
     p: &mut usize,
-) -> Option<(u8, OptIndex, uint32_t, bool)> {
+) -> Option<(u8, OptIndex, uint32_t, Option<[u8; 4]>)> {
     let at = |i: usize| line.get(i).copied().unwrap_or(0);
     // `<t_xx>` and `<Key>` spellings.
     if at(arg) == b'<' {
@@ -259,8 +275,7 @@ fn take_option_name(
         let nextchar = at(*p);
         // The two termcap bytes the key code packs.
         let [lo, hi] = key.termcap_name();
-        NAME.set([b't', b'_', lo, hi]);
-        return Some((nextchar, OPT_ALEPH, 0, true));
+        return Some((nextchar, OPT_ALEPH, 0, Some([b't', b'_', lo, hi])));
     }
 
     // A bare `t_xx` spelling.
@@ -274,8 +289,8 @@ fn take_option_name(
         }
         *p += 1;
         let nextchar = at(*p);
-        NAME.set([b't', b'_', at(*p - 2), at(*p - 1)]);
-        return Some((nextchar, OPT_ALEPH, 0, true));
+        let name = [b't', b'_', at(*p - 2), at(*p - 1)];
+        return Some((nextchar, OPT_ALEPH, 0, Some(name)));
     }
 
     // An ordinary name. `*` is allowed as a wildcard for the name
@@ -297,7 +312,7 @@ fn take_option_name(
         expand.context = ExpandContext::Nothing;
         return None;
     }
-    Some((nextchar, opt_idx, get_option(opt_idx).flags, false))
+    Some((nextchar, opt_idx, get_option(opt_idx).flags, None))
 }
 
 /// A `OPT_FLAG_EXPAND` option's value is a file or directory name; say which,
@@ -439,26 +454,24 @@ pub(crate) fn escape_option_str_cmdline(var: &CStr) -> XString {
 }
 
 /// Offer the option's current value as the one completion.
-pub(crate) fn expand_old_setting() -> Option<Vec<XString>> {
+pub(crate) fn expand_old_setting(expand: &Expand) -> Option<Vec<XString>> {
+    let value = OptionValue::of(expand)?;
     // A terminal option has no table row, so it is looked up by the
     // name `set_context_in_set_cmd` spelled out.
-    if IDX.get() == OPT_INVALID {
-        IDX.set(NAME.with(|name| {
-            let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-            find_option_len(&name[..end])
-        }));
-    }
-    let var = if IDX.get() == OPT_INVALID {
+    let idx = if value.idx == OPT_INVALID {
+        find_option_len(cstr::until_nul(&value.name))
+    } else {
+        value.idx
+    };
+    let var = if idx == OPT_INVALID {
         XString::new()
     } else {
         // `:set opt=<Tab>` cannot spell a Lua function back.
-        let slot = get_varp_scope(IDX.get(), FLAGS.get());
-        if matches!(slot, OptSlot::Callback(_))
-            && matches!(slot_value(IDX.get(), slot), OptVal::Lua(_))
-        {
+        let slot = get_varp_scope(idx, value.flags);
+        if matches!(slot, OptSlot::Callback(_)) && matches!(slot_value(idx, slot), OptVal::Lua(_)) {
             return Some(Vec::new());
         }
-        option_value_text(IDX.get(), FLAGS.get())
+        option_value_text(idx, value.flags)
     };
     Some(vec![escape_option_str_cmdline(var.as_cstr())])
 }
@@ -468,22 +481,27 @@ pub(crate) fn expand_string_setting(
     expand: &Expand,
     regmatch: &mut RegMatch,
 ) -> Option<Vec<XString>> {
-    let opt_idx = IDX.get();
+    let OptionValue {
+        idx: opt_idx,
+        start: set_arg,
+        flags,
+        append,
+        ..
+    } = OptionValue::of(expand)?;
     if opt_idx == OPT_INVALID {
         return None;
     }
     let expand_cb = get_option(opt_idx).opt_expand_cb?;
 
-    let value = escape_option_str_cmdline(option_value_text(opt_idx, FLAGS.get()).as_cstr());
+    let value = escape_option_str_cmdline(option_value_text(opt_idx, flags).as_cstr());
 
-    let set_arg = START_COL.get();
     let mut args = OptExpand {
         idx: opt_idx,
         value,
-        append: APPEND.get(),
+        append,
         // The current value is only worth offering back when nothing
         // has been typed yet and it is not being appended to.
-        include_orig_val: !APPEND.get() && expand.line.get(set_arg).is_none_or(|&c| c == 0),
+        include_orig_val: !append && expand.line.get(set_arg).is_none_or(|&c| c == 0),
         regmatch,
         xp: expand,
         set_arg,
@@ -497,17 +515,21 @@ pub(crate) fn expand_setting_subtract(
     expand: &Expand,
     regmatch: &mut RegMatch,
 ) -> Option<Vec<XString>> {
-    let opt_idx = IDX.get();
+    let OptionValue {
+        idx: opt_idx,
+        flags: scope,
+        ..
+    } = OptionValue::of(expand)?;
     // A callback option is neither a list nor a flag set: nothing to
     // subtract item by item.
     if opt_idx == OPT_INVALID
         || option_has_type(opt_idx, OPT_VAL_TYPE_NUMBER)
         || is_callback_option(opt_idx)
     {
-        return expand_old_setting();
+        return expand_old_setting(expand);
     }
     let (buf, win) = (Buf::current(), Win::current());
-    let varp = get_varp_scope_from(opt_idx, FLAGS.get(), buf, win);
+    let varp = get_varp_scope_from(opt_idx, scope, buf, win);
     let value = varp.string_var().get();
     let flags = get_option(opt_idx).flags;
 
@@ -562,5 +584,5 @@ pub(crate) fn expand_setting_subtract(
         return Some(found);
     }
 
-    expand_old_setting()
+    expand_old_setting(expand)
 }

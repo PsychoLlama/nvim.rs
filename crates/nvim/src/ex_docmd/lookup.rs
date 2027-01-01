@@ -351,13 +351,15 @@ pub fn excmd_get_argt(idx: CmdIdx) -> ExArgt {
     CMDNAMES[idx.index()].cmd_argt
 }
 
-/// The `idx`'th command name, for command-line completion. Indices past
-/// the built-in table are user commands.
-pub(crate) fn get_command_name(expand: &Expand, idx: usize) -> Option<Candidate> {
-    match CMDNAMES.get(idx) {
-        Some(row) => Some(Candidate::Borrowed(row.cmd_name)),
-        None => get_user_commands(expand, idx - CMDNAMES.len()),
-    }
+/// The command names, for command-line completion: the built-in ones, then
+/// the user's.
+pub(crate) fn get_command_name(expand: &Expand) -> Vec<Candidate> {
+    let mut names: Vec<Candidate> = CMDNAMES
+        .iter()
+        .map(|row| Candidate::Borrowed(row.cmd_name))
+        .collect();
+    names.extend(get_user_commands(expand));
+    names
 }
 
 /// The name of built-in command `idx`, borrowed from the table.

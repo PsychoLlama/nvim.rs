@@ -12,7 +12,7 @@
 use super::*;
 use crate::arglist::get_arglist_name;
 use crate::autocmd::{expand_get_augroup_name, expand_get_event_name};
-use crate::cmdexpand::defs::{BackslashEscape, Candidate, CompleteListItemGetter, ExpandContext};
+use crate::cmdexpand::defs::{BackslashEscape, Candidate, Detail, ExpandContext, Generator, fixed};
 use crate::cmdhist::get_history_arg;
 use crate::eval::funcs::{get_expr_name, get_function_name};
 use crate::eval::userfunc::get_user_func_name;
@@ -37,7 +37,7 @@ use crate::usercmd::{
     get_user_cmd_addr_type, get_user_cmd_complete, get_user_cmd_flags, get_user_cmd_nargs,
     get_user_commands,
 };
-use core::ffi::{CStr, c_int, c_uint};
+use core::ffi::{CStr, c_uint};
 use std::ffi::CString;
 
 /// A context that wants directories and not plain files.
@@ -111,28 +111,19 @@ pub(crate) fn expand_files_and_dirs(
     expand_wildcards_eval(pat, flags).ok()
 }
 
-/// Answer `list[idx]`, or `None` when `idx` is out of range.
-///
-/// Every generator below is called with rising indices until it answers
-/// `None`, so "past the end" is how the loop terminates.
-fn nth_option(list: &[&'static CStr], idx: usize) -> Option<Candidate> {
-    list.get(idx).map(|&text| Candidate::Borrowed(text))
-}
-
-/// The possible arguments of the `":filetype {plugin,indent}"` command.
-///
-/// Which of them apply depends on how much of the command has been typed,
-/// which `set_context_in_filetype_cmd` recorded in `FILETYPE_EXPAND_WHAT`.
-pub(crate) fn get_filetypecmd_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    nth_option(
-        match FILETYPE_EXPAND_WHAT.get() {
-            FiletypeWhat::All => &[c"detect", c"indent", c"plugin", c"on", c"off"],
-            FiletypeWhat::Plugin => &[c"plugin", c"on", c"off"],
-            FiletypeWhat::Indent => &[c"indent", c"on", c"off"],
-            FiletypeWhat::OnOff => &[c"on", c"off"],
-        },
-        idx,
-    )
+/// The possible arguments of the `":filetype {plugin,indent}"` command, less
+/// those already typed.
+pub(crate) fn get_filetypecmd_arg(expand: &Expand) -> Vec<Candidate> {
+    let what = match expand.detail {
+        Detail::Filetype(what) => what,
+        _ => FiletypeWhat::All,
+    };
+    fixed(match what {
+        FiletypeWhat::All => &[c"detect", c"indent", c"plugin", c"on", c"off"],
+        FiletypeWhat::Plugin => &[c"plugin", c"on", c"off"],
+        FiletypeWhat::Indent => &[c"indent", c"on", c"off"],
+        FiletypeWhat::OnOff => &[c"on", c"off"],
+    })
 }
 
 /// The possible arguments of `":breakadd"`, `":breakdel"` and `":profdel"`.
@@ -140,53 +131,57 @@ pub(crate) fn get_filetypecmd_arg(_expand: &Expand, idx: usize) -> Option<Candid
 /// The three share the tail of one list: `:breakadd` takes all four,
 /// `:breakdel` everything but "expr", and `:profdel` only the two that name
 /// something already being profiled.
-pub(crate) fn get_breakadd_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
+pub(crate) fn get_breakadd_arg(expand: &Expand) -> Vec<Candidate> {
     const OPTS: [&CStr; 4] = [c"expr", c"file", c"func", c"here"];
-    nth_option(
-        match BREAKPT_EXPAND_WHAT.get() {
-            BreakptWhat::Add => &OPTS,
-            BreakptWhat::Del => &OPTS[1..4],
-            BreakptWhat::ProfDel => &OPTS[1..3],
-        },
-        idx,
-    )
+    let what = match expand.detail {
+        Detail::Breakpoint(what) => what,
+        _ => BreakptWhat::Add,
+    };
+    fixed(match what {
+        BreakptWhat::Add => &OPTS,
+        BreakptWhat::Del => &OPTS[1..4],
+        BreakptWhat::ProfDel => &OPTS[1..3],
+    })
 }
 
 /// The sourced scripts, for `":scriptnames"`, with the home directory as
 /// `~`. Upstream answers the shared `NameBuff`.
-pub(crate) fn get_scriptnames_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    let sid = c_int::try_from(idx).ok()? + 1;
-    if !script_id_valid(sid) {
-        return None;
-    }
-    let name = script_display_name(sid, EXPAND_BUF_LEN as usize).unwrap_or_default();
-    Some(Candidate::Owned(name.as_cstr().to_owned()))
+pub(crate) fn get_scriptnames_arg(_expand: &Expand) -> Vec<Candidate> {
+    (1..)
+        .take_while(|&sid| script_id_valid(sid))
+        .map(|sid| {
+            let name = script_display_name(sid, EXPAND_BUF_LEN as usize).unwrap_or_default();
+            Candidate::Owned(name.as_cstr().to_owned())
+        })
+        .collect()
 }
 
 /// The possible arguments of the `":retab {-indentonly}"` option.
-pub(crate) fn get_retab_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    nth_option(&[c"-indentonly"], idx)
+pub(crate) fn get_retab_arg(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&[c"-indentonly"])
 }
 
 /// The possible arguments of the `":messages {clear}"` command.
-pub(crate) fn get_messages_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    nth_option(&[c"clear"], idx)
+pub(crate) fn get_messages_arg(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&[c"clear"])
 }
 
 /// The possible arguments of the `":mapclear"` command.
-pub(crate) fn get_mapclear_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    nth_option(&[c"<buffer>"], idx)
+pub(crate) fn get_mapclear_arg(_expand: &Expand) -> Vec<Candidate> {
+    fixed(&[c"<buffer>"])
 }
 
-/// The `idx`th entry of a cached Lua answer, when it is a string.
-///
-/// Both Lua-backed generators cache one [`Object`] across the whole
-/// completion and index into it per call; this is the indexing half. An
-/// entry that is not a string ends the list, as upstream's NULL did.
-fn nth_lua_string(names: &GlobalCell<Object>, idx: usize) -> Option<Candidate> {
+/// The names in a cached Lua answer. An entry that is not a string ends the
+/// list, as upstream's NULL did.
+fn lua_strings(names: &GlobalCell<Object>) -> Vec<Candidate> {
     names.with(|names| {
-        let name = names.as_array()?.get(idx)?.as_string()?;
-        Some(Candidate::Owned(name.as_cstr().to_owned()))
+        names
+            .as_array()
+            .into_iter()
+            .flat_map(|names| names.iter())
+            .map_while(|name| name.as_string())
+            .map(|name| Candidate::Owned(name.as_cstr().to_owned()))
+            .collect()
     })
 }
 
@@ -204,14 +199,14 @@ fn cache_lua_answer(names: &GlobalCell<Object>, script: &'static CStr, args: Arr
 ///
 /// Asked of Lua once per command line — `get_cmdline_last_prompt_id` changes
 /// when a new one is opened — and cached for the rest of it.
-pub(crate) fn get_healthcheck_names(_expand: &Expand, idx: usize) -> Option<Candidate> {
+pub(crate) fn get_healthcheck_names(_expand: &Expand) -> Vec<Candidate> {
     static NAMES: GlobalCell<Object> = GlobalCell::new(Object::Nil);
     static LAST_GEN: GlobalCell<c_uint> = GlobalCell::new(0);
     if LAST_GEN.get() != get_cmdline_last_prompt_id() || LAST_GEN.get() == 0 {
         cache_lua_answer(&NAMES, c"return vim.health._complete()", Array::new());
         LAST_GEN.set(get_cmdline_last_prompt_id());
     }
-    nth_lua_string(&NAMES, idx)
+    lua_strings(&NAMES)
 }
 
 /// Completion of a command's argument by Lua: `script` called with the
@@ -221,7 +216,7 @@ pub(crate) fn get_healthcheck_names(_expand: &Expand, idx: usize) -> Option<Cand
 /// The answer depends on the whole command line, so it is cached for as
 /// long as the line and the prompt stay the same; one cache serves every
 /// command, as the line names the command.
-fn get_arg1_from_lua(script: &'static CStr, expand: &Expand, idx: usize) -> Option<Candidate> {
+fn get_arg1_from_lua(script: &'static CStr, expand: &Expand) -> Vec<Candidate> {
     static NAMES: GlobalCell<Object> = GlobalCell::new(Object::Nil);
     static LAST_XP_LINE: GlobalCell<Option<XString>> = GlobalCell::new(None);
     static LAST_GEN: GlobalCell<c_uint> = GlobalCell::new(0);
@@ -236,69 +231,63 @@ fn get_arg1_from_lua(script: &'static CStr, expand: &Expand, idx: usize) -> Opti
         cache_lua_answer(&NAMES, script, args.array());
         LAST_GEN.set(get_cmdline_last_prompt_id());
     }
-    nth_lua_string(&NAMES, idx)
+    lua_strings(&NAMES)
 }
 
 /// Completion for `:marks`.
-pub(crate) fn get_marks_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+pub(crate) fn get_marks_arg(expand: &Expand) -> Vec<Candidate> {
     get_arg1_from_lua(
         c"return require'vim._core.marks'.complete_marks(...)",
         expand,
-        idx,
     )
 }
 
 /// Completion for `:log`.
-pub(crate) fn get_log_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+pub(crate) fn get_log_arg(expand: &Expand) -> Vec<Candidate> {
     get_arg1_from_lua(
         c"return require'vim._core.ex_cmd'.complete_log(...)",
         expand,
-        idx,
     )
 }
 
 /// Completion for `:lsp`.
-pub(crate) fn get_lsp_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+pub(crate) fn get_lsp_arg(expand: &Expand) -> Vec<Candidate> {
     get_arg1_from_lua(
         c"return require'vim._core.ex_cmd'.complete_lsp(...)",
         expand,
-        idx,
     )
 }
 
 /// Completion for `:packdel`.
-pub(crate) fn get_packdel_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+pub(crate) fn get_packdel_arg(expand: &Expand) -> Vec<Candidate> {
     get_arg1_from_lua(
         c"return require'vim._core.ex_cmd'.complete_packdel(...)",
         expand,
-        idx,
     )
 }
 
 /// Completion for `:connect`.
-pub(crate) fn get_connect_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+pub(crate) fn get_connect_arg(expand: &Expand) -> Vec<Candidate> {
     get_arg1_from_lua(
         c"return require'vim._core.server'.complete_connect(...)",
         expand,
-        idx,
     )
 }
 
 /// Completion for `:packupdate`.
-pub(crate) fn get_packupdate_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+pub(crate) fn get_packupdate_arg(expand: &Expand) -> Vec<Candidate> {
     get_arg1_from_lua(
         c"return require'vim._core.ex_cmd'.complete_packupdate(...)",
         expand,
-        idx,
     )
 }
 
 /// `(context, generator, match case-insensitively, escape the matches)`.
 ///
-/// The contexts whose matches come from walking a list one item at a time.
+/// The contexts whose matches come from a plain list of candidates.
 /// Everything else has a generator of its own in
 /// [`super::fromcontext::expand_from_context`].
-const GENERATORS: [(ExpandContext, CompleteListItemGetter, bool, bool); 38] = [
+const GENERATORS: [(ExpandContext, Generator, bool, bool); 38] = [
     (ExpandContext::Commands, get_command_name, false, true),
     (ExpandContext::FiletypeCmd, get_filetypecmd_arg, true, true),
     (ExpandContext::Mapclear, get_mapclear_arg, true, true),
