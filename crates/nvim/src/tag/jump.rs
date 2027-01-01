@@ -60,35 +60,31 @@ pub(crate) fn jumpto_tag(
     found: TagMatch,
     forceit: c_int,
     keep_help: bool,
+    target: TagTarget,
 ) -> Result<Jumped, Failed> {
-    if POSTPONED_SPLIT.get() == 0 && check_can_set_curbuf_forceit(forceit != 0).is_err() {
+    if target.replaces_current() && check_can_set_curbuf_forceit(forceit != 0).is_err() {
         return Err(Failed);
     }
 
     let entry = found.entry();
     if entry.rest.is_empty() {
         // It does not say where to go.
-        G_DO_TAGPREVIEW.set(0);
         return Err(Failed);
     }
     let details = entry.details();
-    let retval = Jump {
+    Jump {
         name: entry.name,
         line: LineNr::new(details.line.unwrap_or(0)),
         pattern: Pattern::of_command(details.command),
         expanded: expand_tag_fname(entry.file, found.tag_fname(), true),
         full_fname: None,
-        preview: G_DO_TAGPREVIEW.get() != 0,
+        target,
         saved_win: None,
         reused_window: false,
         // Opening the file may reset it.
         key_typed: KEY_TYPED.get(),
     }
-    .run(forceit, keep_help);
-
-    // For next time.
-    G_DO_TAGPREVIEW.set(0);
-    retval
+    .run(forceit, keep_help)
 }
 
 /// One jump in progress.
@@ -106,8 +102,8 @@ struct Jump<'a> {
     /// entering that window may change directory. Once it exists it is
     /// what gets opened.
     full_fname: Option<XString>,
-    /// Whether this is a `:ptag`, landing in the preview window.
-    preview: bool,
+    /// The window to land in.
+    target: TagTarget,
     /// The window to go back to afterwards, for a preview jump. By
     /// identity, not by address: `getfile` below runs autocommands that may
     /// close it, and a freed `Window`'s address can be handed back out.
@@ -146,7 +142,7 @@ impl Jump<'_> {
         if keep_help {
             // A `:ta` from a help file keeps the help flag set. For
             // `:ptag` it is the flag of the window we came from.
-            KEEP_HELP_FLAG.set(if self.preview {
+            KEEP_HELP_FLAG.set(if self.target.is_preview() {
                 // `open_preview` took the id a moment ago and nothing since
                 // can have closed the window, but ask rather than assume.
                 buf_is_help(
@@ -177,15 +173,13 @@ impl Jump<'_> {
         // Anything above zero means the file could not be opened.
         if opened > 0 {
             drop(redraw_off);
-            if POSTPONED_SPLIT.get() != 0 {
+            if matches!(self.target, TagTarget::Split(_)) {
                 let _ = win_close(Win::current(), false, false);
-                POSTPONED_SPLIT.set(0);
             }
             return Err(Failed);
         }
 
         Win::current().set_w_set_curswant(true);
-        POSTPONED_SPLIT.set(0);
         let mut retval = self.run_command().map(|()| Jumped::Done);
         // Jumping to another file counts as success: at least the file
         // was found.
@@ -207,7 +201,7 @@ impl Jump<'_> {
         // `win_valid` is still the second question — the object may exist and
         // yet be off this tab page's list.
         let saved = self.saved_win.and_then(WinId::get);
-        if self.preview
+        if self.target.is_preview()
             && let Some(saved) = saved
             && !saved.is_current()
             && win_valid(saved.id())
@@ -223,17 +217,15 @@ impl Jump<'_> {
 
     /// For `:ptag`, make the preview window the current one.
     fn open_preview(&mut self) {
-        if !self.preview {
+        let TagTarget::Preview { height } = self.target else {
             return;
-        }
-        // Don't split again below.
-        POSTPONED_SPLIT.set(0);
+        };
         self.saved_win = Some(Win::current().id());
         if !Win::current().wo_pvw() {
             // Entering a reused window may change directory
             // (autocommands), so make the name absolute first.
             self.full_fname = Some(full_name_save(self.fname(), false));
-            prepare_tagpreview(true, P_PVP.first_byte() != 0);
+            prepare_tagpreview(height, true, P_PVP.first_byte() != 0);
         }
     }
 
@@ -244,17 +236,27 @@ impl Jump<'_> {
     /// Answers `false` when a split was wanted and failed.
     fn open_window(&mut self) -> bool {
         let switchbuf = SWB_FLAGS.get();
-        if POSTPONED_SPLIT.get() != 0
+        let split = match self.target {
+            TagTarget::Split(split) => Some(split),
+            TagTarget::Here | TagTarget::Preview { .. } => None,
+        };
+        if split.is_some()
             && switchbuf & (OPT_SWB_FLAG_USEOPEN | OPT_SWB_FLAG_USETAB) as c_uint != 0
             && let Some(existing) = find_buffer_by_name(self.fname())
             && !swbuf_goto_win_with_buf(Some(existing)).is_none()
         {
             self.reused_window = true;
         }
-        if self.reused_window || (POSTPONED_SPLIT.get() == 0 && cmdmod_tab() == 0) {
+        if self.reused_window || (split.is_none() && cmdmod_tab() == 0) {
             return true;
         }
 
+        // A command run as text has lost the `:tab` it was asked with.
+        if let Some(split) = split
+            && cmdmod_tab() == 0
+        {
+            cmdmod_set_tab(split.tab);
+        }
         // 'switchbuf' may ask for the new window to be a vertical
         // split, or for a whole new tab page.
         if switchbuf & OPT_SWB_FLAG_VSPLIT as c_uint != 0 {
@@ -263,7 +265,8 @@ impl Jump<'_> {
         if switchbuf & OPT_SWB_FLAG_NEWTAB as c_uint != 0 && cmdmod_tab() == 0 {
             cmdmod_set_tab(tab_index(TabPage::current()) + 1);
         }
-        if win_split(POSTPONED_SPLIT.get().max(0), POSTPONED_SPLIT_FLAGS.get()).is_err() {
+        let (size, flags) = split.map_or((0, SplitFlags::NONE), |split| (split.size, split.flags));
+        if win_split(size, flags).is_err() {
             return false;
         }
         // A fresh window does not inherit the scroll and cursor binding.

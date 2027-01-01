@@ -24,7 +24,9 @@ use crate::message::msg_put_ascii;
 use crate::message::{IOSIZE, msg_display_bytes};
 use crate::message_fmt::msg_cstr;
 use crate::narrow::len_as_int;
+use crate::narrow::number_as_int;
 use crate::option::defs::ShmFlag;
+use crate::option::vars::p_pvh;
 use crate::option::vars::{P_DEF, P_INC, P_PVP};
 use crate::optionstr::{OptString, local_or_global};
 use crate::path::path_try_shorten_fname;
@@ -240,7 +242,7 @@ fn read_line_copy(mut read: Vec<u8>) -> Vec<u8> {
 #[derive(Debug)]
 struct Walk {
     /// The line being looked at, terminated: a copy of a buffer line or a
-    /// line read from an included file -- except that the ACTION_EXPAND
+    /// line read from an included file -- except that the FindAction::Expand
     /// path reads the *next* line into it before this one is finished with.
     line: Vec<u8>,
     /// The buffer line the walk is on, while `files.depth() == -1`.
@@ -355,7 +357,7 @@ impl Walk {
 
     /// Show the current line with `show_pat_in_path`, continuation lines
     /// read from where it came from.
-    fn show(&mut self, kind: c_int, did_show: bool, action: c_int, count: c_int) {
+    fn show(&mut self, kind: c_int, did_show: bool, action: FindAction, count: c_int) {
         let Walk {
             line, files, lnum, ..
         } = self;
@@ -376,7 +378,7 @@ fn handle_include(
     pats: &Patterns,
     uses_zs: bool,
     kind: c_int,
-    action: c_int,
+    action: FindAction,
     silent: bool,
 ) {
     // A relative name is resolved against the file the line is in. A copy:
@@ -404,7 +406,7 @@ fn handle_include(
     if let Some(name) = &new_fname
         && let Some(matched) = walk.files.already_searched(name.as_cstr())
     {
-        if kind != CHECK_PATH && action == ACTION_SHOW_ALL && matched {
+        if kind != CHECK_PATH && action == FindAction::ShowAll && matched {
             msg_put_ascii(b'\n'); // cursor below the last one
             if !GOT_INT.get() {
                 // Don't display if 'q' was typed at the
@@ -419,7 +421,7 @@ fn handle_include(
     }
 
     if kind == CHECK_PATH
-        && (action == ACTION_SHOW_ALL || (new_fname.is_none() && !already_searched))
+        && (action == FindAction::ShowAll || (new_fname.is_none() && !already_searched))
     {
         show_include_name(
             walk,
@@ -448,7 +450,7 @@ fn handle_include(
         matched: false,
     });
     let name = walk.files.innermost().name.as_cstr();
-    if action == ACTION_EXPAND && !shortmess(ShmFlag::COMPLETIONSCAN) && !silent {
+    if action == FindAction::Expand && !shortmess(ShmFlag::COMPLETIONSCAN) && !silent {
         MSG_HIST_OFF.set(true); // reset in msg_fit_head()
         // Upstream formats into `IObuff`, and the name is cut there.
         let fmt = gettext(c"Scanning included file: %s");
@@ -468,7 +470,7 @@ fn show_include_name(
     walk: &mut Walk,
     pats: &Patterns,
     uses_zs: bool,
-    action: c_int,
+    action: FindAction,
     new_fname: Option<&XString>,
     already_searched: bool,
 ) {
@@ -477,7 +479,7 @@ fn show_include_name(
     } else {
         gotocmdline(true); // cursor at the status line
         msg_title(gettext(c"--- Included files "));
-        if action != ACTION_SHOW_ALL {
+        if action != FindAction::ShowAll {
             msg_title(gettext(c"not found "));
         }
         msg_title(gettext(c"in path ---\n"));
@@ -551,7 +553,7 @@ fn show_include_name(
         }
     }
 
-    if new_fname.is_none() && action == ACTION_SHOW_ALL {
+    if new_fname.is_none() && action == FindAction::ShowAll {
         if already_searched {
             msg_str(gettext(c"  (Already listed)"));
         } else {
@@ -565,7 +567,7 @@ fn show_include_name(
 enum After {
     /// Done with this match; the rest of the line may still be searched,
     /// resuming the pattern search from this offset. Upstream leaves this
-    /// in `p`, which the ACTION_EXPAND arm has walked to the end of the
+    /// in `p`, which the FindAction::Expand arm has walked to the end of the
     /// word it just offered -- or, when it read the following line, into
     /// that.
     Resume(usize),
@@ -576,7 +578,7 @@ enum After {
 }
 
 /// Offer the match at offset `startp` to insert-mode completion
-/// (ACTION_EXPAND).
+/// (FindAction::Expand).
 fn expand_match(walk: &mut Walk, startp: usize, dir: &mut Option<Direction>) -> After {
     if walk.files.depth() == -1 && walk.lnum == Win::current().cursor().lnum() {
         return After::Stop;
@@ -676,8 +678,8 @@ fn vim_iswordp_in(text: &[u8], at: usize) -> bool {
     }
 }
 
-/// List the match (ACTION_SHOW_ALL).
-fn list_match(walk: &mut Walk, kind: c_int, action: c_int) {
+/// List the match (FindAction::ShowAll).
+fn list_match(walk: &mut Walk, kind: c_int, action: FindAction) {
     walk.found = true;
     if !walk.did_show {
         gotocmdline(true); // cursor at the status line
@@ -713,25 +715,25 @@ fn goto_match(
     walk: &mut Walk,
     startp: usize,
     kind: c_int,
-    action: c_int,
+    action: FindAction,
     forceit: bool,
-    tagpreview: c_int,
 ) -> After {
     walk.found = true;
+    let preview = action == FindAction::Preview;
     let mut curwin_save: Option<WinId> = None;
-    if walk.files.depth() == -1 && walk.lnum == Win::current().cursor().lnum() && tagpreview == 0 {
+    if walk.files.depth() == -1 && walk.lnum == Win::current().cursor().lnum() && !preview {
         emsg(gettext(c"E387: Match is on current line"));
-    } else if action == ACTION_SHOW {
+    } else if action == FindAction::Show {
         let did_show = walk.did_show;
         walk.show(kind, did_show, action, 1);
         walk.did_show = true;
     } else {
         // ":psearch" uses the preview window.
-        if tagpreview != 0 {
+        if preview {
             curwin_save = Some(Win::current().id());
-            prepare_tagpreview(true, P_PVP.first_byte() != 0);
+            prepare_tagpreview(number_as_int(p_pvh()), true, P_PVP.first_byte() != 0);
         }
-        if action == ACTION_SPLIT {
+        if action == FindAction::Split {
             if win_split(0, SplitFlags::NONE).is_err() {
                 return After::Stop;
             }
@@ -742,7 +744,7 @@ fn goto_match(
         }
         if walk.files.depth() == -1 {
             // The match is in the current file.
-            if tagpreview != 0 {
+            if preview {
                 let Some(saved) = curwin_save.and_then(valid_win) else {
                     return After::Stop;
                 };
@@ -771,12 +773,12 @@ fn goto_match(
             Win::current().cursor().set_lnum(flnum);
         }
     }
-    if action != ACTION_SHOW {
+    if action != FindAction::Show {
         Win::current().cursor().set_col(ColNr::from_index(startp));
         Win::current().set_w_set_curswant(true);
     }
 
-    if let Some(saved) = curwin_save.and_then(valid_win).filter(|_| tagpreview != 0)
+    if let Some(saved) = curwin_save.and_then(valid_win).filter(|_| preview)
         && !saved.is_current()
     {
         // Return the cursor to where it was.
@@ -796,7 +798,7 @@ fn goto_match(
 /// (`FIND_ANY`, `FIND_DEFINE` or `CHECK_PATH`), `action` is what to do
 /// with a match, `start_lnum`/`end_lnum` bound the buffer lines to start
 /// from, `forceit` always switches to the file found, and `silent`
-/// suppresses the messages for `ACTION_EXPAND`.
+/// suppresses the messages for `FindAction::Expand`.
 ///
 /// `pattern` is empty when `kind` is `CHECK_PATH`.
 #[allow(clippy::too_many_arguments)]
@@ -807,7 +809,7 @@ pub fn find_pattern_in_path(
     skip_comments: bool,
     kind: c_int,
     count: c_int,
-    action: c_int,
+    action: FindAction,
     start_lnum: LineNr,
     end_lnum: LineNr,
     forceit: bool,
@@ -815,7 +817,6 @@ pub fn find_pattern_in_path(
 ) {
     let mut dir = dir;
     let mut count = count;
-    let tagpreview = G_DO_TAGPREVIEW.get();
     let Some(mut pats) = compile_patterns(pattern, whole, kind) else {
         return;
     };
@@ -850,9 +851,9 @@ pub fn find_pattern_in_path(
             while let Some(startp) =
                 match_on_line(walk.cstr(), &mut pats, from, pattern, whole, skip_comments)
             {
-                let after = if action == ACTION_EXPAND {
+                let after = if action == FindAction::Expand {
                     expand_match(&mut walk, startp, &mut dir)
-                } else if action == ACTION_SHOW_ALL {
+                } else if action == FindAction::ShowAll {
                     list_match(&mut walk, kind, action);
                     After::NextLine
                 } else {
@@ -860,7 +861,7 @@ pub fn find_pattern_in_path(
                     if count > 0 {
                         After::NextLine
                     } else {
-                        goto_match(&mut walk, startp, kind, action, forceit, tagpreview)
+                        goto_match(&mut walk, startp, kind, action, forceit)
                     }
                 };
                 let After::Resume(resume) = after else {
@@ -877,7 +878,7 @@ pub fn find_pattern_in_path(
                 let text = walk.text();
                 let after_char = startp + c_cluster_len(text.get(startp..).unwrap_or_default());
                 if pats.def.regprog.is_none()
-                    && action == ACTION_EXPAND
+                    && action == FindAction::Expand
                     && !compl_status_sol()
                     && cstr::byte_at(text, startp) != b'\0'
                     && cstr::byte_at(text, after_char) != b'\0'
@@ -893,7 +894,7 @@ pub fn find_pattern_in_path(
         }
 
         fast_breakcheck();
-        if action == ACTION_EXPAND {
+        if action == FindAction::Expand {
             ins_compl_check_keys(30, false);
         }
         if GOT_INT.get() || ins_compl_interrupted() {
@@ -909,13 +910,13 @@ pub fn find_pattern_in_path(
 
     if kind == CHECK_PATH {
         if !walk.did_show {
-            if action != ACTION_SHOW_ALL {
+            if action != FindAction::ShowAll {
                 msg(gettext(c"All included files were found"), 0);
             } else {
                 msg(gettext(c"No included files"), 0);
             }
         }
-    } else if !walk.found && action != ACTION_EXPAND && !silent {
+    } else if !walk.found && action != FindAction::Expand && !silent {
         if GOT_INT.get() || ins_compl_interrupted() {
             emsg(gettext(E_INTERR));
         } else if kind == FIND_DEFINE {
@@ -924,7 +925,7 @@ pub fn find_pattern_in_path(
             emsg(gettext(c"E389: Couldn't find pattern"));
         }
     }
-    if action == ACTION_SHOW || action == ACTION_SHOW_ALL {
+    if action == FindAction::Show || action == FindAction::ShowAll {
         msg_end();
     }
 }

@@ -26,6 +26,7 @@
 
 use crate::lua::executor::nlua_call_typval;
 use crate::tag::TagFlags;
+use crate::tag::state::TagTarget;
 use crate::types::{BoolVarValue, SPECIAL_VAR_NULL, TypVal};
 use crate::window::SplitFlags;
 // The constants here keep upstream's spelling.
@@ -141,13 +142,15 @@ pub(crate) fn open_help(excmd: Option<&mut ExArg>) {
     };
     drop(found);
 
+    // CTRL-W ] in a help window asks for one of its own.
+    let target = TagTarget::requested();
     if let Ok(opened) = enter_help_window() {
         RESTART_EDIT.set(Key::NUL);
         // Restore KeyTyped: setting 'filetype=help' may have reset it,
         // and `do_tag` needs it to open folds under the cursor.
         KEY_TYPED.set(old_key_typed);
 
-        do_tag(None, tag.as_cstr(), TagCmd::Help, 1, 0, true);
+        do_tag(None, tag.as_cstr(), TagCmd::Help, 1, 0, true, target);
 
         // Delete the empty buffer if we are not using it. Careful:
         // autocommands may have jumped to another window, so check that

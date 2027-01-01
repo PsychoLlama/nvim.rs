@@ -23,9 +23,9 @@ use crate::option::vars::{P_DICT, P_TSR, P_TSRFU};
 use crate::optionstr::{OptString, OptStringRef, local_or_global};
 use crate::path::ExpandFlags;
 use crate::path::SEPARATOR;
-use crate::search::ACTION_EXPAND;
 use crate::search::FIND_ANY;
 use crate::search::FIND_DEFINE;
+use crate::search::FindAction;
 use crate::strings::has_char;
 use crate::winlayer::BufId;
 use crate::winlayer::{Buf, buffers};
@@ -341,7 +341,7 @@ pub(crate) fn get_next_include_file_completion(compl_type: CtrlXMode) {
     let end = MAXLNUM;
     let auto = COMPL_AUTOCOMPLETE.get();
     {
-        let action = ACTION_EXPAND;
+        let action = FindAction::Expand;
         find_pattern_in_path(
             pat,
             dir,

@@ -2289,6 +2289,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/mark/shift.rs::LineShift": "value",
     "crates/nvim/src/mark/adjust.rs::ColShift": "value",
     "crates/nvim/src/menu/complete.rs::MenuNames": "value",
+    "crates/nvim/src/tag/state.rs::TagSplit": "value",
     "crates/cells/src/overrides.rs::Override": "value",
     "crates/unicode/src/text.rs::Prefix": "value",
     "crates/memfile/src/table.rs::BlockId": "value",

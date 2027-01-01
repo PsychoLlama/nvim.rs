@@ -14,7 +14,7 @@ use crate::memfile::buf_swap_name;
 use crate::memory::{ThinCString, XString};
 use crate::message::{E_TRAILING_ARG, emsg, msg};
 use crate::message_fmt::msg_bytes;
-use crate::search::{ACTION_SHOW, ACTION_SHOW_ALL, CHECK_PATH};
+use crate::search::{CHECK_PATH, FindAction};
 use crate::semsg;
 use crate::types::CmdIdx;
 use crate::undo::{UNDO_HASH_SIZE, u_compute_hash};
@@ -431,9 +431,9 @@ pub(crate) fn ex_checkpath(excmd: &mut ExArg) {
         CHECK_PATH,
         1,
         if excmd.forceit {
-            ACTION_SHOW_ALL
+            FindAction::ShowAll
         } else {
-            ACTION_SHOW
+            FindAction::Show
         },
         LineNr::ONE,
         MAXLNUM,

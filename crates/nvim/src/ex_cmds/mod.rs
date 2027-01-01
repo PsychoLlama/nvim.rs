@@ -47,7 +47,6 @@ use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::options::OPT_FOLDCOLUMN;
 use crate::regexp::{RE_MAGIC, skip_regexp_at};
 use crate::runtime::SID_NONE;
-use crate::tag::state::G_DO_TAGPREVIEW;
 use crate::types::{CmdModFlags, ExArg, GetFileRet, LPos, LineNr, WinKind};
 use crate::window::{win_enter, win_split};
 use crate::winfloat::{win_float_anchor_preview, win_float_special};
@@ -214,11 +213,11 @@ pub fn check_secure() -> bool {
     false
 }
 /// Set up for a tag preview: make the preview window current, opening one
-/// when there is none. With `use_previewpopup` (when 'previewpopup' is set)
+/// `height` lines high when there is none. With `use_previewpopup` (when 'previewpopup' is set)
 /// the preview is a float.
 ///
 /// Answers whether a preview window was created.
-pub fn prepare_tagpreview(undo_sync: bool, use_previewpopup: bool) -> bool {
+pub fn prepare_tagpreview(height: c_int, undo_sync: bool, use_previewpopup: bool) -> bool {
     if Win::current().wo_pvw() {
         return false;
     }
@@ -251,16 +250,7 @@ pub fn prepare_tagpreview(undo_sync: bool, use_previewpopup: bool) -> bool {
         return true;
     }
     // There is no preview window open yet. Create one.
-    if win_split(
-        if G_DO_TAGPREVIEW.get() > 0 as ::core::ffi::c_int {
-            G_DO_TAGPREVIEW.get()
-        } else {
-            0 as ::core::ffi::c_int
-        },
-        SplitFlags::NONE,
-    )
-    .is_err()
-    {
+    if win_split(height.max(0), SplitFlags::NONE).is_err() {
         return false;
     }
     Win::current().set_wo_pvw(true);

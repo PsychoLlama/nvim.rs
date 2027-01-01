@@ -144,7 +144,7 @@ pub(crate) fn show_pat_in_path(
     line: &[u8],
     kind: c_int,
     did_show: bool,
-    action: c_int,
+    action: FindAction,
     mut stream: Option<&mut Fgets>,
     lnum: &mut LineNr,
     count: c_int,
@@ -171,7 +171,7 @@ pub(crate) fn show_pat_in_path(
         // The last character of the line decides whether a definition
         // continues.
         let last = line.last().copied();
-        if action == ACTION_SHOW_ALL {
+        if action == FindAction::ShowAll {
             msg_str(&cstr::owned(format!("{count:3}: ").as_bytes())); // match nr
             // Highlight the line number.
             msg_str_hl(

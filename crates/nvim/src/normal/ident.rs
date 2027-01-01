@@ -13,6 +13,7 @@ use crate::ex_getln::{VSE_NONE, fnameescape};
 use crate::mbyte::Codepoint;
 use crate::option::vars::P_KP;
 use crate::strings::{has_char, shellescape};
+use crate::tag::state::TagTarget;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 
@@ -355,7 +356,15 @@ pub(crate) fn nv_tagpop(cmd_arg: &mut CmdArg) {
     if check_clear_op_quit(cmd_arg.op()) {
         return;
     }
-    do_tag(None, c"", TagCmd::Pop, cmd_arg.count1, 0, true);
+    do_tag(
+        None,
+        c"",
+        TagCmd::Pop,
+        cmd_arg.count1,
+        0,
+        true,
+        TagTarget::Here,
+    );
 }
 
 /// `gf`, `gF` and `[f`: edit the file named under the cursor.

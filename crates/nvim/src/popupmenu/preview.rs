@@ -236,16 +236,16 @@ fn pum_show_info(info: &[u8], repeat: c_int, use_float: bool, prev_selected: c_i
     }
 
     // A preview split is 3 lines by default, less if 'previewheight' is.
-    G_DO_TAGPREVIEW.set(PUM_PREVIEW_HEIGHT);
-    if p_pvh() > 0 && p_pvh() < OptInt::from(G_DO_TAGPREVIEW.get()) {
-        G_DO_TAGPREVIEW.set(c_int::try_from(p_pvh()).unwrap_or(c_int::MAX));
-    }
+    let height = match c_int::try_from(p_pvh()) {
+        Ok(height) if height > 0 => height.min(PUM_PREVIEW_HEIGHT),
+        _ => PUM_PREVIEW_HEIGHT,
+    };
     let redraw_off = Suppress::redraw();
     // An autocommand that syncs undo here does weird things to the tree.
     let no_sync = Suppress::undo_sync();
 
     if !use_float {
-        resized = prepare_tagpreview(false, false);
+        resized = prepare_tagpreview(height, false, false);
     } else {
         if let Some(wp) = win_float_find(WinKind::Info) {
             win_enter(wp, false);
@@ -256,7 +256,6 @@ fn pum_show_info(info: &[u8], repeat: c_int, use_float: bool, prev_selected: c_i
 
     drop(no_sync);
     drop(redraw_off);
-    G_DO_TAGPREVIEW.set(0);
 
     if Win::current().wo_pvw() || Win::current().w_kind() == WinKind::Info {
         let mut res = Ok(());

@@ -73,7 +73,8 @@ fn restart_ptag(tag: &XString) {
 /// to pick a match), `None` for a caller that is not one (`CTRL-T`,
 /// `:help`). `tag` is the tag or pattern, empty for the forms that take
 /// none. `kind` is the command, `count` its count, `forceit` its `!`, and
-/// `verbose` asks for "tag not found" to be reported.
+/// `verbose` asks for "tag not found" to be reported. `target` is the window
+/// to land in.
 pub(crate) fn do_tag(
     excmd: Option<&ExArg>,
     tag: &CStr,
@@ -81,17 +82,18 @@ pub(crate) fn do_tag(
     count: c_int,
     forceit: c_int,
     verbose: bool,
+    target: TagTarget,
 ) {
     if TAGFUNC_RUNNING.get() {
         // The stack is what `'tagfunc'` is being asked to describe.
         tag_emsg(c"E986: Cannot modify the tag stack within tagfunc");
         return;
     }
-    if POSTPONED_SPLIT.get() == 0 && check_can_set_curbuf_forceit(forceit != 0).is_err() {
+    if target.replaces_current() && check_can_set_curbuf_forceit(forceit != 0).is_err() {
         return;
     }
 
-    let mut cmd = DoTag::new(tag, kind, count, forceit, verbose);
+    let mut cmd = DoTag::new(tag, kind, count, forceit, verbose, target);
     if cmd.prepare() {
         cmd.set_priority_buffer();
         cmd.run(excmd);
@@ -110,6 +112,8 @@ struct DoTag {
     count: c_int,
     forceit: c_int,
     verbose: bool,
+    /// The window to land in.
+    target: TagTarget,
 
     /// The window whose tag stack the command works on, by identity:
     /// `'tagfunc'` may close it, and comparing it against the current
@@ -154,7 +158,14 @@ struct DoTag {
 }
 
 impl DoTag {
-    fn new(tag: &CStr, kind: TagCmd, count: c_int, forceit: c_int, verbose: bool) -> Self {
+    fn new(
+        tag: &CStr,
+        kind: TagCmd,
+        count: c_int,
+        forceit: c_int,
+        verbose: bool,
+        target: TagTarget,
+    ) -> Self {
         let win = Win::current();
         // `:help` tags are literal, and 'tagfunc' has no business
         // answering for them.
@@ -167,6 +178,7 @@ impl DoTag {
             count,
             forceit,
             verbose,
+            target,
             win: win.id(),
             idx,
             len: win.w_tagstacklen(),
@@ -221,14 +233,14 @@ impl DoTag {
             // 'tagstack' is off: jump without recording anything.
             self.use_tagstack = false;
             self.new_tag = true;
-            if G_DO_TAGPREVIEW.get() != 0 {
+            if self.target.is_preview() {
                 restart_ptag(&self.tag);
             }
             return true;
         }
 
         // A preview tag has its own one-entry stack.
-        self.use_tagstack = G_DO_TAGPREVIEW.get() == 0;
+        self.use_tagstack = !self.target.is_preview();
 
         let named = matches!(
             self.kind,
@@ -241,7 +253,7 @@ impl DoTag {
             return false;
         }
 
-        if G_DO_TAGPREVIEW.get() != 0 {
+        if self.target.is_preview() {
             if !self.selecting() {
                 set_ptag_position(self.cur_match, self.cur_fnum);
             }
@@ -258,7 +270,7 @@ impl DoTag {
 
     /// A new tag was named: put it on the stack (or on the preview entry).
     fn push_new_tag(&mut self) {
-        if G_DO_TAGPREVIEW.get() != 0 {
+        if self.target.is_preview() {
             let same = PREVIEW_ENTRY.with(|entry| {
                 entry
                     .tagname
@@ -306,7 +318,7 @@ impl DoTag {
     /// Answers `false` when the command is finished — the stack was empty,
     /// or a `:pop` has already done the jump.
     fn walk_stack(&mut self) -> bool {
-        let empty = if G_DO_TAGPREVIEW.get() != 0 {
+        let empty = if self.target.is_preview() {
             PREVIEW_ENTRY.with(|entry| entry.tagname.is_none())
         } else {
             self.len == 0
@@ -392,7 +404,7 @@ impl DoTag {
     ///
     /// Answers `false` when the command is finished.
     fn go_newer(&mut self) -> bool {
-        if G_DO_TAGPREVIEW.get() != 0 {
+        if self.target.is_preview() {
             (self.cur_match, self.cur_fnum) = ptag_position();
             return true;
         }
@@ -422,7 +434,7 @@ impl DoTag {
         // Where to go back to if the selection is cancelled.
         self.prev_idx = self.idx;
 
-        if G_DO_TAGPREVIEW.get() != 0 {
+        if self.target.is_preview() {
             (self.cur_match, self.cur_fnum) = ptag_position();
         } else {
             self.idx = (self.idx - 1).max(0);
@@ -516,7 +528,6 @@ impl DoTag {
                     let name = msg_cstr(name.as_cstr());
                     semsg!("E426: Tag not found: {name}");
                 }
-                G_DO_TAGPREVIEW.set(0);
                 return;
             }
             if !self.choose(excmd, &name) {
@@ -546,7 +557,7 @@ impl DoTag {
         if self.use_tagstack {
             self.with_current(|entry| from_entry(entry))
                 .unwrap_or_default()
-        } else if G_DO_TAGPREVIEW.get() != 0 {
+        } else if self.target.is_preview() {
             PREVIEW_ENTRY.with(from_entry)
         } else {
             self.tag.clone()
@@ -629,7 +640,14 @@ impl DoTag {
             // A copy: Lua may do anything to the remembered matches.
             let matches = TAG_MATCHES.with(Clone::clone);
             let excmd = excmd.expect("only an Ex command lists tags to choose from");
-            select_tag_match(excmd, self.new_tag, self.use_tagstack, &matches, name);
+            select_tag_match(
+                excmd,
+                self.new_tag,
+                self.use_tagstack,
+                self.target,
+                &matches,
+                name,
+            );
             // Nothing is chosen yet: roll back what the stack was given.
             if self.use_tagstack {
                 let saved = self.saved_fmark.clone();
@@ -664,7 +682,7 @@ impl DoTag {
         if self.use_tagstack {
             self.record_choice();
             self.idx += 1;
-        } else if G_DO_TAGPREVIEW.get() != 0 {
+        } else if self.target.is_preview() {
             set_ptag_position(self.cur_match, self.cur_fnum);
         }
         true
@@ -712,7 +730,7 @@ impl DoTag {
         // where upstream's `IOSIZE` scratch cut it.
         let swapcmd = formatted!(IOSIZE as usize, b":ta %s\r", &name[..]);
         set_vim_var_string(Vv::Swapcommand, Some(&swapcmd));
-        let result = jumpto_tag(found, self.forceit, true);
+        let result = jumpto_tag(found, self.forceit, true, self.target);
         set_vim_var_string(Vv::Swapcommand, None);
 
         if result != Ok(Jumped::NoSuchFile) {
@@ -779,16 +797,13 @@ impl DoTag {
         }
     }
 
-    /// Write the stack index back, and clear the one-command flags.
+    /// Write the stack index back.
     fn finish(&mut self) {
         // Only when using the tag stack, and only when the index is
         // one this window still has.
         if self.use_tagstack && self.idx <= Win::current().w_tagstacklen() {
             Win::current().set_w_tagstackidx(self.idx);
         }
-        // Don't split, or preview, next time.
-        POSTPONED_SPLIT.set(0);
-        G_DO_TAGPREVIEW.set(0);
     }
 }
 

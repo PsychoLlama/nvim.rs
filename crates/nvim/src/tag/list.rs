@@ -43,6 +43,7 @@ pub(crate) fn select_tag_match(
     excmd: &ExArg,
     new_tag: bool,
     use_tagstack: bool,
+    target: TagTarget,
     matches: &[TagMatch],
     name: &[u8],
 ) {
@@ -54,7 +55,7 @@ pub(crate) fn select_tag_match(
         }
         let entry = found.entry();
         let number = c_int::try_from(i).unwrap_or(c_int::MAX);
-        let current = !new_tag && is_current(number, use_tagstack);
+        let current = !new_tag && is_current(number, use_tagstack, target);
 
         let item = tv_dict_alloc();
         {
@@ -85,8 +86,8 @@ pub(crate) fn select_tag_match(
 }
 
 /// Whether entry `i` is the match currently jumped to.
-fn is_current(i: c_int, use_tagstack: bool) -> bool {
-    if G_DO_TAGPREVIEW.get() != 0 && i == PREVIEW_ENTRY.with(|entry| entry.cur_match) {
+fn is_current(i: c_int, use_tagstack: bool, target: TagTarget) -> bool {
+    if target.is_preview() && i == PREVIEW_ENTRY.with(|entry| entry.cur_match) {
         return true;
     }
     if !use_tagstack {

@@ -15,11 +15,12 @@ use crate::autocmd::defs::AutoEvent;
 use crate::buffer::GETF_ALT;
 use crate::buffer::find_buffer_by_name;
 use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};
+use crate::ex_docmd::cmdmod_tab;
 use crate::keycodes::SpecialKey;
 use crate::mark::setpcmark;
 use crate::narrow::number_as_int;
 use crate::normal::FIND_IDENT;
-use crate::search::{ACTION_SPLIT, FIND_ANY, FIND_DEFINE, find_pattern_in_path};
+use crate::search::{FIND_ANY, FIND_DEFINE, FindAction, find_pattern_in_path};
 use crate::types::{Key, KeyKind};
 use crate::window::SplitFlags;
 use crate::winlayer::prev_window;
@@ -50,7 +51,7 @@ use crate::options::{OPT_SWB_FLAG_USEOPEN, OPT_SWB_FLAG_USETAB};
 use crate::os::libc::int64_t;
 use crate::pos::MAXLNUM;
 use crate::quickfix::qf_view_result;
-use crate::tag::state::{G_DO_TAGPREVIEW, POSTPONED_SPLIT};
+use crate::tag::state::TagTarget;
 use crate::types::{Failed, LineNr, WinConfig};
 use crate::ui::state::UI_MULTIGRID;
 use crate::ui::state::{COLUMNS, ROWS};
@@ -169,11 +170,10 @@ pub fn do_window(nchar: Key, prenum: c_int, xchar: Key) {
             let width = if prenum != 0 { prenum } else { COLUMNS.get() };
             win_setwidth_win(width, Win::current());
         }
-        WindowCommand::TagPreview => {
-            G_DO_TAGPREVIEW.set(tagpreview_height(prenum));
-            jump_to_tag(nchar, prenum);
+        WindowCommand::TagPreview => jump_to_tag(tag_preview(prenum), Key::CTRL_RSB, Key::NUL),
+        WindowCommand::TagSplit => {
+            jump_to_tag(TagTarget::split(prenum), Key::CTRL_RSB, Key::NUL);
         }
-        WindowCommand::TagSplit => jump_to_tag(nchar, prenum),
         WindowCommand::File => goto_file(nchar, prenum1),
         WindowCommand::IdentAny => find_in_path(FIND_ANY, prenum, prenum1),
         WindowCommand::IdentDefine => find_in_path(FIND_DEFINE, prenum, prenum1),
@@ -399,6 +399,11 @@ fn split_alternate(prenum: c_int) {
 /// `:vnew`, or the counted form of either.
 fn new_window(nchar: Key, prenum: c_int) {
     let mut cmd = Vec::new();
+    // The command line that runs does not inherit the `:tab` of a `:wincmd`.
+    let tab = cmdmod_tab();
+    if tab != 0 {
+        cmd.extend_from_slice(format!("{}tab ", tab - 1).as_bytes());
+    }
     if prenum != 0 {
         cmd.extend_from_slice(prenum.to_string().as_bytes()); // window height
     }
@@ -533,26 +538,22 @@ fn move_to_edge(nchar: Key, prenum: c_int) {
     let _ = splitmove(Win::current(), prenum, dir);
 }
 
-/// The height `'previewheight'` gives the preview window, or the count.
-fn tagpreview_height(prenum: c_int) -> c_int {
-    if prenum != 0 {
+/// The preview window, its height the count or 'previewheight'.
+fn tag_preview(prenum: c_int) -> TagTarget {
+    let height = if prenum != 0 {
         prenum
     } else {
         number_as_int(p_pvh())
-    }
+    };
+    TagTarget::Preview { height }
 }
 
-/// CTRL-W ] / CTRL-W } -- jump to the tag under the cursor, in a new window or
-/// in the preview window. Keeps Visual mode, so words can be selected as a
-/// tag.
-fn jump_to_tag(nchar: Key, prenum: c_int) {
-    POSTPONED_SPLIT.set(if prenum != 0 { prenum } else { -1 });
-    if nchar != TAG_PREVIEW {
-        G_DO_TAGPREVIEW.set(0);
-    }
-    // Execute the command right here, which "wincmd ]" in a function needs.
-    do_nv_ident(Key::CTRL_RSB, Key::NUL);
-    POSTPONED_SPLIT.set(0);
+/// CTRL-W ] / } and their CTRL-W g forms -- jump to the tag under the cursor
+/// as the Normal command `key` (and `nchar`) does, landing in `target`. Keeps
+/// Visual mode, so words can be selected as a tag.
+fn jump_to_tag(target: TagTarget, key: Key, nchar: Key) {
+    // Run the command right here, which "wincmd ]" in a function needs.
+    target.request(|| do_nv_ident(key, nchar));
 }
 
 /// CTRL-W f / F / CTRL-W CTRL-F -- edit the file named under the cursor in a
@@ -624,10 +625,9 @@ fn window_g_command(prenum: c_int, prenum1: c_int, xchar: Key) {
     match xchar {
         // CTRL-W g}: jump to the tag in the preview window
         TAG_PREVIEW => {
-            G_DO_TAGPREVIEW.set(tagpreview_height(prenum));
-            g_jump_to_tag(prenum, Key::CTRL_RSB);
+            jump_to_tag(tag_preview(prenum), EXTENDED, Key::CTRL_RSB);
         }
-        TAG_SPLIT | Key::CTRL_RSB => g_jump_to_tag(prenum, xchar),
+        TAG_SPLIT | Key::CTRL_RSB => jump_to_tag(TagTarget::split(prenum), EXTENDED, xchar),
         // CTRL-W gf / gF: "gf" or "gF" in a new tab page
         FILE | FILE_LINE => {
             CMDMOD.with_mut(|m| m.cmod_tab = tab_index(TabPage::current()) + 1);
@@ -645,14 +645,6 @@ fn window_g_command(prenum: c_int, prenum1: c_int, xchar: Key) {
         DETACH => detach_window(),
         _ => beep_flush(),
     }
-}
-
-/// The CTRL-W g form of [`jump_to_tag`], which leaves `G_DO_TAGPREVIEW` alone.
-fn g_jump_to_tag(prenum: c_int, xchar: Key) {
-    POSTPONED_SPLIT.set(if prenum != 0 { prenum } else { -1 });
-    // Execute the command right here, which "wincmd g}" in a function needs.
-    do_nv_ident(EXTENDED, xchar);
-    POSTPONED_SPLIT.set(0);
 }
 
 /// CTRL-W ge -- hand the current window to the UI as an external window.
@@ -728,7 +720,7 @@ fn first_non_blank() {
 /// first, or the `prenum1`th, match of `pat` along `'path'`.
 fn search_path(pat: &[u8], kind: c_int, skip_comments: bool, prenum1: c_int) {
     let (first, last) = (LineNr::ONE, MAXLNUM);
-    let action = ACTION_SPLIT;
+    let action = FindAction::Split;
     find_pattern_in_path(
         pat,
         None,

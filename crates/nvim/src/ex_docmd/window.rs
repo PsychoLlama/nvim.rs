@@ -56,7 +56,6 @@ use crate::option::findfunc_is_set;
 use crate::option::vars::{P_PVP, p_pvh};
 use crate::os::input::os_breakcheck;
 use crate::popupmenu::pum_make_popup;
-use crate::tag::state::{G_DO_TAGPREVIEW, POSTPONED_SPLIT_FLAGS, POSTPONED_SPLIT_TAB};
 use crate::types::{CmdLine, CmdModFlags, ExArg, Key};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::undo::buf_is_changed;
@@ -506,17 +505,11 @@ pub(crate) fn ex_wincmd(excmd: &mut ExArg) {
     if byte != 0 && byte != b'"' && excmd.line.next.is_none() {
         err(E_INVARG);
     } else if !excmd.skip {
-        // A `:vertical`/`:tab` in front applies to the split the window
-        // command is about to make.
-        POSTPONED_SPLIT_FLAGS.set(CMDMOD.with(|m| m.cmod_split));
-        POSTPONED_SPLIT_TAB.set(CMDMOD.with(|m| m.cmod_tab));
         let (nchar, prenum) = (
             Key::byte(excmd.line.byte_at(excmd.line.arg)),
             count(excmd, 0),
         );
         do_window(nchar, prenum, xchar);
-        POSTPONED_SPLIT_FLAGS.set(SplitFlags::NONE);
-        POSTPONED_SPLIT_TAB.set(0);
     }
 }
 
@@ -539,10 +532,7 @@ pub(crate) fn ex_popup(excmd: &mut ExArg) {
 
 /// `:psearch` — `:isearch` with the result shown in the preview window.
 pub(crate) fn ex_psearch(excmd: &mut ExArg) {
-    G_DO_TAGPREVIEW.set(number_as_int(p_pvh()));
-    // SAFETY: the caller's promise -- a live command.
     ex_findpat(excmd);
-    G_DO_TAGPREVIEW.set(0);
 }
 
 /// `:pedit`.
@@ -563,8 +553,7 @@ pub(crate) fn ex_pbuffer(excmd: &mut ExArg) {
 
 /// Open or reuse the preview window, and make it current.
 fn prepare_preview_window() {
-    G_DO_TAGPREVIEW.set(number_as_int(p_pvh()));
-    prepare_tagpreview(true, P_PVP.first_byte() != 0);
+    prepare_tagpreview(number_as_int(p_pvh()), true, P_PVP.first_byte() != 0);
 }
 
 /// Go back to the window `:pedit` was run from, if it is still there.
@@ -580,5 +569,4 @@ fn back_to_current_window(curwin_save: WinId) {
         Win::current().redraw_later(UPD_VALID);
         win_enter(saved, true);
     }
-    G_DO_TAGPREVIEW.set(0);
 }

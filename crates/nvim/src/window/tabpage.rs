@@ -40,7 +40,6 @@ use crate::option::vars::{P_CH, p_ch, p_tpm};
 use crate::options::OPT_CMDHEIGHT;
 use crate::os::libc::int64_t;
 use crate::startup::starting;
-use crate::tag::state::POSTPONED_SPLIT_TAB;
 use crate::types::{ApiDict, Integer, KeyValuePair, Object};
 use crate::types::{Failed, Handle, OptInt, Tabpage, VAR_SCOPE};
 use crate::ui::state::{COLUMNS, ROWS};
@@ -319,15 +318,11 @@ fn rows_avail() -> int64_t {
 /// with `:split`. `None` when no `:tab` asked for one; otherwise whether it
 /// was created.
 pub(crate) fn may_open_tabpage() -> Option<Result<(), NoTabPage>> {
-    let n = match CMDMOD.with(|m| m.cmod_tab) {
-        0 => POSTPONED_SPLIT_TAB.get(),
-        tab => tab,
-    };
+    let n = CMDMOD.with(|m| m.cmod_tab);
     if n == 0 {
         return None;
     }
     CMDMOD.with_mut(|m| m.cmod_tab = 0);
-    POSTPONED_SPLIT_TAB.set(0);
     let status = new_tabpage(n, None, true).map(drop);
     if status.is_ok() {
         fire(AutoEvent::TabNewEntered, Buf::current());

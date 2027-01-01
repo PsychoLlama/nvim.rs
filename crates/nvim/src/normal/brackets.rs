@@ -7,7 +7,7 @@ use crate::keycodes::SpecialKey;
 use crate::mark::{MARK_BEGIN_LINE, MARK_CONTEXT};
 use crate::mbyte::Codepoint;
 use crate::normal::defs::{CmdArg, MotionType};
-use crate::search::{ACTION_GOTO, ACTION_SHOW, ACTION_SHOW_ALL, FIND_ANY, FIND_DEFINE};
+use crate::search::{FIND_ANY, FIND_DEFINE, FindAction};
 use crate::spell::{SMT_BAD, SMT_RARE};
 use crate::strings::has_char;
 use crate::strings::has_key;
@@ -236,11 +236,11 @@ fn nv_bracket_ident(cmd_arg: &mut CmdArg) {
         FIND_ANY
     };
     let action = if is_upper {
-        ACTION_SHOW_ALL
+        FindAction::ShowAll
     } else if is_lower {
-        ACTION_SHOW
+        FindAction::Show
     } else {
-        ACTION_GOTO
+        FindAction::Goto
     };
     // `]` starts below the cursor line, `[` at the top of the file.
     let from = if cmd_arg.cmdchar.is(']') {

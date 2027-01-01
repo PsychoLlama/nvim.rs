@@ -59,7 +59,6 @@ use crate::state::MODE_CMDLINE;
 use crate::state::mode::STATE;
 use crate::statusline::hl_attr;
 use crate::strings::reversed_text;
-use crate::tag::state::G_DO_TAGPREVIEW;
 use crate::types::{
     ApiString, BOOL_VAR_FALSE, BOOL_VAR_TRUE, BufferHandle, Dict, Float, Handle, Integer, LineNr,
     Object, OptInt, ScreenAttr, ScreenChar, VarNumber, WinConfig, WinKind,

@@ -77,7 +77,6 @@ use crate::search::state::{SearchItArg, SearchOffset};
 use crate::state::MODE_SHOWMATCH;
 use crate::state::mode::STATE;
 use crate::strings::reversed_text;
-use crate::tag::state::G_DO_TAGPREVIEW;
 use crate::types::{ColNr, Dict, Direction, LPos, LineNr, Pos, ProfTime, TypVal, VarNumber};
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::state::{COLUMNS, ROWS};
@@ -146,12 +145,25 @@ pub const FORWARD: Direction = 1;
 pub(crate) use crate::cmdhist::HIST_SEARCH;
 pub const CHECK_PATH: ::core::ffi::c_int = 3;
 pub const FIND_DEFINE: ::core::ffi::c_int = 2;
-pub const ACTION_EXPAND: ::core::ffi::c_int = 5;
-pub const ACTION_SHOW_ALL: ::core::ffi::c_int = 4;
-pub const ACTION_SPLIT: ::core::ffi::c_int = 3;
-pub const ACTION_SHOW: ::core::ffi::c_int = 1;
-pub(crate) const ACTION_GOTO: ::core::ffi::c_int = 2;
 pub(crate) const FIND_ANY: ::core::ffi::c_int = 1;
+
+/// What [`find_pattern_in_path`] does with a match.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum FindAction {
+    /// Show it.
+    Show,
+    /// Go to it.
+    Goto,
+    /// Go to it in a new window.
+    Split,
+    /// Go to it in the preview window, and come back.
+    Preview,
+    /// List every one.
+    ShowAll,
+    /// Offer every one as a completion.
+    Expand,
+}
+
 /// Skip over comments (the cursor must start outside a block comment).
 pub const SEARCH_STAT_DEF_TIMEOUT: ::core::ffi::c_int = 40;
 pub const SEARCH_STAT_BUF_LEN: ::core::ffi::c_int = 16;

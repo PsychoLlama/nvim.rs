@@ -52,9 +52,7 @@ use crate::regexp::vim_regexec;
 use crate::search::state::NO_HLSEARCH;
 use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
-use crate::tag::state::{
-    G_DO_TAGPREVIEW, G_TAG_AT_CURSOR, KEEP_HELP_FLAG, POSTPONED_SPLIT, POSTPONED_SPLIT_FLAGS,
-};
+use crate::tag::state::{G_TAG_AT_CURSOR, KEEP_HELP_FLAG, TagTarget};
 use crate::types::Handle;
 use crate::types::{ColNr, Dict, ExArg, LineNr, List, Pos, Taggy, Timestamp, VarNumber};
 use crate::window::{

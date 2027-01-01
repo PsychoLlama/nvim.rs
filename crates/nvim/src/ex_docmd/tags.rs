@@ -9,25 +9,19 @@
 
 use crate::narrow::number_as_int;
 use crate::regexp::skip_regexp_at;
-use crate::search::{
-    ACTION_GOTO, ACTION_SHOW, ACTION_SHOW_ALL, ACTION_SPLIT, FIND_ANY, FIND_DEFINE,
-    find_pattern_in_path,
-};
-use crate::window::SplitFlags;
+use crate::search::{FIND_ANY, FIND_DEFINE, FindAction, find_pattern_in_path};
 use core::ffi::c_int;
 
 use crate::ascii::ascii_isdigit;
 use crate::charset::getdigits_int_at;
 
+use crate::ex_docmd::CMDNAMES;
 use crate::ex_docmd::scan::ends_excmd;
 use crate::ex_docmd::source::ex_errmsg;
-use crate::ex_docmd::{CMDNAMES, cmdmod_split, cmdmod_tab};
 use crate::message::E_TRAILING_ARG;
 use crate::option::vars::p_magic;
 use crate::option::vars::p_pvh;
-use crate::tag::state::{
-    G_DO_TAGPREVIEW, POSTPONED_SPLIT, POSTPONED_SPLIT_FLAGS, POSTPONED_SPLIT_TAB,
-};
+use crate::tag::state::TagTarget;
 use crate::tag::{TagCmd, do_tag};
 use crate::types::ExArg;
 
@@ -43,15 +37,15 @@ pub(crate) fn ex_findpat(excmd: &mut ExArg) {
         // to it in the preview window.
         b'e' => {
             if name[0] == b'p' {
-                ACTION_GOTO
+                FindAction::Preview
             } else {
-                ACTION_SHOW
+                FindAction::Show
             }
         }
-        b'i' => ACTION_SHOW_ALL, // `:ilist`
-        b'u' => ACTION_GOTO,     // `:ijump`
-        _ => ACTION_SPLIT,       // `:isplit`
-    } as c_int;
+        b'i' => FindAction::ShowAll, // `:ilist`
+        b'u' => FindAction::Goto,    // `:ijump`
+        _ => FindAction::Split,      // `:isplit`
+    };
 
     // A leading count is which match to take.
     let mut n = 1;
@@ -102,30 +96,30 @@ pub(crate) fn ex_findpat(excmd: &mut ExArg) {
 
 /// `:ptag` and friends — the same as `:tag`, in the preview window.
 pub(crate) fn ex_ptag(excmd: &mut ExArg) {
-    G_DO_TAGPREVIEW.set(number_as_int(p_pvh()));
+    let height = number_as_int(p_pvh());
     ex_tag_cmd(
         excmd,
         &CMDNAMES[excmd.cmdidx.index()].cmd_name.to_bytes()[1..],
+        TagTarget::Preview { height },
     );
 }
 
 /// `:stag` and friends — the same as `:tag`, in a new window.
 pub(crate) fn ex_stag(excmd: &mut ExArg) {
-    // `-1` means "split, and let the tag code choose the size".
-    POSTPONED_SPLIT.set(-1);
-    POSTPONED_SPLIT_FLAGS.set(cmdmod_split());
-    POSTPONED_SPLIT_TAB.set(cmdmod_tab());
     ex_tag_cmd(
         excmd,
         &CMDNAMES[excmd.cmdidx.index()].cmd_name.to_bytes()[1..],
+        TagTarget::split(0),
     );
-    POSTPONED_SPLIT_FLAGS.set(SplitFlags::NONE);
-    POSTPONED_SPLIT_TAB.set(0);
 }
 
 /// `:tag`, `:tnext`, `:tselect`, `:tjump`, `:tprevious`, `:tpop`, …
 pub(crate) fn ex_tag(excmd: &mut ExArg) {
-    ex_tag_cmd(excmd, CMDNAMES[excmd.cmdidx.index()].cmd_name.to_bytes());
+    ex_tag_cmd(
+        excmd,
+        CMDNAMES[excmd.cmdidx.index()].cmd_name.to_bytes(),
+        TagTarget::requested(),
+    );
 }
 
 /// Run a tag command named by `name`, whose *second* letter says which one
@@ -134,7 +128,7 @@ pub(crate) fn ex_tag(excmd: &mut ExArg) {
 /// `ex_ptag` and `ex_stag` pass the name one byte in, so that `:ptnext`
 /// and `:stselect` read the same letter `:tnext` and `:tselect` do. A
 /// leading `l` overrides everything: it is the location-list form.
-fn ex_tag_cmd(excmd: &mut ExArg, name: &[u8]) {
+fn ex_tag_cmd(excmd: &mut ExArg, name: &[u8], target: TagTarget) {
     let mut cmd = match name.get(1).copied().unwrap_or(0) {
         b'j' => TagCmd::Jump,
         b's' => TagCmd::Select,
@@ -161,5 +155,6 @@ fn ex_tag_cmd(excmd: &mut ExArg, name: &[u8]) {
         count,
         c_int::from(excmd.forceit),
         true,
+        target,
     );
 }
