@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `:sort u` deleted the marks on the last line it keeps.
+- `getcompletion()` for `"mapping"` and `"event"` gave answers that depended on what was last completed on the command line.
+- `CTRL-W }` with no identifier under the cursor made the next `CTRL-]` open a preview window, and `:ptag` left the preview window when its first match named a missing file.
+- `!!<Esc>` made a later `:!cmd` add itself to what `.` repeats.
+
 ## [2026.12.31-f05d34206c]
 
 ### Fixed
