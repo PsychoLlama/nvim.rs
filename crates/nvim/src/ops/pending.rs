@@ -503,17 +503,7 @@ fn run_operator(
             }
         }
 
-        OpType::Filter => {
-            if cpo_has(CpoFlag::FILTER) {
-                // Use whichever `!cmd` was last used.
-                redo_append_str(b"!\r");
-            } else {
-                // `do_bang` will put the command in the redo buffer.
-                BANGREDO.set(true);
-            }
-            // Falls through to the `:` handling below, as upstream does.
-            indent_or_colon(op);
-        }
+        OpType::Filter => run_filter(op),
         OpType::Indent | OpType::Colon => indent_or_colon(op),
 
         OpType::Tilde | OpType::Upper | OpType::Lower | OpType::Rot13 => {
@@ -618,6 +608,21 @@ fn run_operator(
 
         _ => clear_op_beep(op),
     }
+}
+
+/// `!`: put the range and a `!` on a command line for the user to finish.
+fn run_filter(op: Op) {
+    if cpo_has(CpoFlag::FILTER) {
+        // Use whichever `!cmd` was last used.
+        redo_append_str(b"!\r");
+    } else {
+        // `do_bang` will put the command in the redo buffer.
+        BANGREDO.set(true);
+    }
+    indent_or_colon(op);
+    // The command line may have been cancelled or its `!` edited away: a
+    // later `:!cmd` is not part of this change.
+    BANGREDO.set(false);
 }
 
 /// `=` and `:` -- and `!`, which falls through to here.
