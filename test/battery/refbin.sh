@@ -43,7 +43,7 @@ SRC=$ROOT/src
 BIN=$ROOT/target/debug/nvim
 
 mkdir -p "$ROOT"
-# Rows run serially, but `test/battery/keyverify.sh` alone in one terminal
+# Rows run serially, but `test/battery/rows/key.sh alone in one terminal
 # and `just battery` in another must not both drive cargo through the same
 # CARGO_TARGET_DIR.
 exec 9>"$ROOT/.lock"

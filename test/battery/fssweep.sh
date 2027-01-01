@@ -49,7 +49,7 @@
 # path leaves half-elided text behind that the scrub cannot recognise;
 # two runs whose $WORK differ in LENGTH are not comparable.  Two runs
 # whose $WORK differ only in content are, and proving that is the
-# acceptance test for this oracle -- see fsverify.sh.
+# acceptance test for this oracle -- see rows/fs.sh.
 #
 # THE FIXTURE IS REBUILT PER SECTION, each in its own root under
 # $WORK/f/<section>, and s6 rebuilds it once more per numbered

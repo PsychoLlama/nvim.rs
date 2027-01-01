@@ -1,5 +1,5 @@
 " The expression parser's oracle: WHERE the parser stops and WHAT it says.
-" Run headless (exprverify.sh does); every line goes to the file named by
+" Run headless (rows/expr.sh does); every line goes to the file named by
 " $DIFFOUT.  Nothing here may depend on the build, only on behaviour.
 " $EXPRSWEEP_TRACE names a file each case's label is appended to before it
 " runs: the way to find the case a wedged run stopped in.

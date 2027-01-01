@@ -99,7 +99,7 @@
 #
 # THE WORK DIRECTORY IS A CONSTANT LENGTH (`/tmp/winsweep.XXXXXXXXXX`).
 # Two runs whose $WORK differ only in CONTENT are comparable and proving
-# that is the acceptance test (winverify.sh); two whose $WORK differ in
+# that is the acceptance test (rows/win.sh); two whose $WORK differ in
 # LENGTH are not.
 #
 # WINSWEEP_ONLY is a Lua pattern matched against each section name; it

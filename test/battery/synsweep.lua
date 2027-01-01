@@ -2,7 +2,7 @@
 -- compiled and matched under all three 'regexpengine' settings.
 --
 -- Driven by synsweep.sh; see that file for the sandbox, the artifacts
--- and the scrub, and synverify.sh for what the row is for.
+-- and the scrub, and rows/syn.sh for what the row is for.
 --
 -- THE CORPUS IS THE RUNTIME.  Every `runtime/syntax/*.vim` file is read
 -- as text (never sourced) and each `syn[tax] match` pattern and each

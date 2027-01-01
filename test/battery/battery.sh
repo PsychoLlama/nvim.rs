@@ -4,8 +4,8 @@
 # THIS IS THE CANONICAL COPY.  Every close before phase 20 kept the
 # battery in its own session scratchpad and copied it forward, which is
 # how three finished oracles sat unwired for a phase, and the same habit
-# is what cost `spellverify` its baseline (p19-close).  It now lives
-# beside the verify scripts it calls, like every baseline does.  Earlier
+# is what cost `spell` its baseline (p19-close).  It now lives
+# beside the rows it runs, like every baseline does.  Earlier
 # copies (p18-close/, p19-close/, ...) are history, not the battery.
 #
 # P27-3 moved the whole harness into the checkout as test/battery/, so the
@@ -105,11 +105,11 @@
 # `aborted=0` is the baseline for both, so ANY abort is a regression.
 # P20-4 wired the last three finished-but-unwired byte goldens, taking
 # the battery from 24 to 27:
-#   `spellverify` (spellfile.rs + spellsuggest.rs -- 30 :mkspell corpus
+#   `spell` (spellfile.rs + spellsuggest.rs -- 30 :mkspell corpus
 # cases and the 35 .spl/.sug files they produce, scrubbed and hashed),
 # baselined at 47e44ab7c6, phase 19's base.  It costs ~34 s and is now
 # the slowest single oracle in the battery, ahead of fssweep's ~30 s.
-#   `persverify` (memline.rs, memfile.rs, shada.rs, fileio.rs,
+#   `pers` (memline.rs, memfile.rs, shada.rs, fileio.rs,
 # bufwrite.rs -- 13 swap-file byte goldens plus the ShaDa write/read/
 # merge/damage matrix), re-baselined at 96d70c6f79.  It costs ~1 s.  Its
 # shada half was NOT a stored-baseline differential before: the header
@@ -118,11 +118,11 @@
 # self-differential.  shadamask.py now rewrites the version to
 # a fixed-width placeholder before anything is decoded, and the sweep is
 # a plain stored-baseline diff like every other entry here.
-#   `undoverify` (the undofile golden -- 20 cases, 20 `.un~`, decoded
+#   `undo` (the undofile golden -- 20 cases, 20 `.un~`, decoded
 # field by field), baselined at 96d70c6f79 by p20-3.  It costs ~0.3 s.
 # P20-12 closed the last two coverage gaps the survey named, taking
 # the battery from 27 to 29:
-#   `foldverify` (fold/{mod,level,open_close,adjust,marker,text,
+#   `fold` (fold/{mod,level,open_close,adjust,marker,text,
 # builtins,session}.rs -- the fold TREE, which nothing watched: the
 # display is covered from six directions and `:mkview`'s fold block by
 # sessgold, but not the tree under edits.  419 cases: zf/zF/zd/zD/zE
@@ -133,7 +133,7 @@
 # 'foldlevel' 0..N per case so the artifact carries the tree's SHAPE
 # rather than just which lines are closed), baselined at 070c9cfc00.
 # It costs ~1 s.
-#   `jmarkverify` (mark/{mod,lookup,adjust,jumplist,show,builtins,
+#   `jmark` (mark/{mod,lookup,adjust,jumplist,show,builtins,
 # shada}.rs -- named marks, the jumplist and the changelist, which had
 # neither a differential nor an anchor: `marksweep` is the *marktree*
 # oracle and perssweep watches only the PERSISTED form.  317 cases:
@@ -149,7 +149,7 @@
 # row reads its swap/ShaDa/undo artifacts with this tree's binary.  The
 # goldens are a recording, not part of the tree, so without the argument
 # that row is skipped (and says so).
-# The `spellmem` row (spellmemverify.sh) compiles one generated 20,000-word
+# The `spellmem` row compiles one generated 20,000-word
 # input under four forced 'mkspellmem' settings and diffs every
 # "Compressed ..." line and the scrubbed .spl/.sug hashes: WHEN the word
 # tree is compressed is decided by the bytes upstream's allocator would have
@@ -244,10 +244,7 @@ run_row() { # name quoted-command
   eval "SWEEP_OUT=\"\$LOGDIR/out/\$n\" $2 \"\$LABEL\"" >"$LOGDIR/$LABEL.$n.log" 2>&1
   local rc=$?
   local res
-  # scrsweep prints "  txt IDENTICAL" with no colon; every other verify.sh
-  # prints "txt: IDENTICAL".  Accept both -- with the colon required this
-  # reported "(no verdict lines)" for scrsweep on every run (B16-18).
-  res=$(grep -aoE '[a-z]+ *:? *(IDENTICAL|DIFFERS)' "$LOGDIR/$LABEL.$n.log" | tr '\n' ' ')
+  res=$(grep -aoE '^[a-z.]+: (IDENTICAL|DIFFERS)' "$LOGDIR/$LABEL.$n.log" | tr '\n' ' ')
   [ -z "$res" ] && res="(no verdict lines; rc=$rc)"
   printf '%-10s rc=%s %s\n' "$n" "$rc" "$res" >"$LOGDIR/$LABEL.$n.verdict"
   awk -v a="$start" -v b="$EPOCHREALTIME" -v n="$n" \
@@ -306,41 +303,41 @@ run_rows() {
 }
 rm -f "$LOGDIR/$LABEL".*.verdict
 
-run keysweep  "$T/keyverify.sh"
-run scrsweep  "$T/scrverify.sh"
-run evalsweep "$T/evalverify.sh"
-run ausweep   "$T/auverify.sh"
-run varsweep  "$T/varsverify.sh"
-run opsweep   "$T/opverify.sh"
-run fmtsweep  "$T/fmtverify.sh"
-run diffsweep "$T/diffverify.sh"
-run utfsweep  "$T/utfverify.sh"
-run cmdsweep  "$T/cmdverify.sh"
-run rtsweep   "$T/rtverify.sh"
-run sessgold  "$T/sessverify.sh"
-run exprobe   "$T/exverify.sh"
-run fssweep   "$T/fsverify.sh"
-run stlsweep  "$T/stlverify.sh"
-run mousesweep "$T/mouseverify.sh"
-run menusweep "$T/menuverify.sh"
-run winsweep  "$T/winverify.sh"
-run bufsweep  "$T/bufverify.sh"
-run termsweep "$T/termverify.sh"
-run marksweep "$T/markverify.sh"
-run resweep   "$T/reverify.sh"
-run optsweep  "$T/optverify.sh"
+run keysweep  "$T/verify.sh" key
+run scrsweep  "$T/verify.sh" scr
+run evalsweep "$T/verify.sh" eval
+run ausweep   "$T/verify.sh" au
+run varsweep  "$T/verify.sh" vars
+run opsweep   "$T/verify.sh" op
+run fmtsweep  "$T/verify.sh" fmt
+run diffsweep "$T/verify.sh" diff
+run utfsweep  "$T/verify.sh" utf
+run cmdsweep  "$T/verify.sh" cmd
+run rtsweep   "$T/verify.sh" rt
+run sessgold  "$T/verify.sh" sess
+run exprobe   "$T/verify.sh" ex
+run fssweep   "$T/verify.sh" fs
+run stlsweep  "$T/verify.sh" stl
+run mousesweep "$T/verify.sh" mouse
+run menusweep "$T/verify.sh" menu
+run winsweep  "$T/verify.sh" win
+run bufsweep  "$T/verify.sh" buf
+run termsweep "$T/verify.sh" term
+run marksweep "$T/verify.sh" mark
+run resweep   "$T/verify.sh" re
+run optsweep  "$T/verify.sh" opt
 # The three P20-4 additions.  Appended rather than slotted in beside
 # their subsystems so the twenty-three rows above keep their order and a
 # run of this battery can still be diffed against p19-close's logs.
-run spellsweep "$T/spellverify.sh"
-run spellmem  "$T/spellmemverify.sh"
-run perssweep  "$T/persverify.sh"
-run undosweep  "$T/undoverify.sh"
+run spellsweep "$T/verify.sh" spell
+run spellmem  "$T/verify.sh" spellmem
+run perssweep  "$T/verify.sh" pers
+run undosweep  "$T/verify.sh" undo
 # The two P20-12 additions, appended for the same reason: the
 # twenty-six rows above keep their order and a run can still be
 # diffed against p20-4's logs.
-run foldsweep  "$T/foldverify.sh"
-run jmarksweep "$T/jmarkverify.sh"
+run foldsweep  "$T/verify.sh" fold
+run jmarksweep "$T/verify.sh" jmark
 # The P20-13 addition, appended for the same reason once more: the
 # twenty-eight rows above keep their order.  `navsweep`
 # (navsweep.sh -- file_search.rs, path.rs, quickfix.rs,
@@ -350,7 +347,7 @@ run jmarksweep "$T/jmarkverify.sh"
 # oracle over `search/`, which still has zero mutation anchors, so
 # without this row that subsystem is watched by nothing at all.  Cost:
 # ~13 s.
-run navsweep   "$T/navverify.sh"
+run navsweep   "$T/verify.sh" nav
 # The P21-3 addition, appended for the same reason: the twenty-nine rows
 # above keep their order.  `decodesweep` is `1785820781-decodediff.sh`
 # turned into a stored-baseline row -- json, msgpack, vim.json,
@@ -362,7 +359,7 @@ run navsweep   "$T/navverify.sh"
 # stored-baseline oracle in the tree that round-trips the whole Object
 # type matrix, which is what gates `api/private/helpers/value.rs`.
 # Cost: ~40 s, almost all of it the rpc corpus's forty children.
-run decodesweep "$T/decodeverify.sh"
+run decodesweep "$T/verify.sh" decode
 # The P22-4 addition, appended for the same reason once more: the
 # thirty-one rows above keep their order.  `inssweep`
 # (inssweep.sh -- crates/nvim/src/insexpand/*.rs and the
@@ -382,7 +379,7 @@ run decodesweep "$T/decodeverify.sh"
 # `nvim_exec_lua` while the menu is still up.  Thirteen children (one
 # standing, twelve in i91), all reaped before their row is printed;
 # `aborted=0` is the baseline, so ANY abort is a regression.
-run inssweep   "$T/insverify.sh"
+run inssweep   "$T/verify.sh" ins
 
 # The interpreter's own two rows.  `cont` is the three container corpora
 # (lists, dictionaries -- slot order included -- and blobs) that each served
@@ -392,18 +389,18 @@ run inssweep   "$T/insverify.sh"
 # lvalue and `:function` commands the same way, and the re-entrant cases
 # where an expression changes the text being evaluated; ~200 s, the
 # longest row.
-run contsweep  "$T/contverify.sh"
-run exprsweep  "$T/exprverify.sh"
-run msgsweep   "$T/msgverify.sh"
+run contsweep  "$T/verify.sh" cont
+run exprsweep  "$T/verify.sh" expr
+run msgsweep   "$T/verify.sh" msg
 # Every `syn match`/`syn region` pattern in runtime/syntax (~21,000
 # distinct), compiled and searched under 'regexpengine' 0/1/2: the
 # patterns users actually run the engines on.  Its own row so `re`
 # keeps its budget; ~35 s.
-run synsweep   "$T/synverify.sh"
-# Reads on-disk artifacts a FIXED binary wrote (readbaseverify.sh); the
+run synsweep   "$T/verify.sh" syn
+# Reads on-disk artifacts a FIXED binary wrote (the `readbase` row); the
 # rows above only read back what the binary under test wrote.  ~2 s.
 if [ -n "$GOLDENS" ]; then
-  run readbase "$T/readbaseverify.sh" "$GOLDENS"
+  run readbase env GOLDENS="$GOLDENS" "$T/verify.sh" readbase
 else
   skip readbase "no goldens directory given"
 fi

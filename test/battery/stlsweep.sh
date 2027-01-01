@@ -47,7 +47,7 @@
 # `%f`/`%F`/`%t` print buffer names and the s8/s6 screen rows are cut to
 # 80 columns; two runs whose $WORK differ in LENGTH are not comparable.
 # Two runs whose $WORK differ only in content are, and proving that is
-# the acceptance test -- see stlverify.sh.
+# the acceptance test -- see rows/stl.sh.
 #
 # NOT SCRUBBED AWAY: the RUNTIME path.  `:help` is one of s1's nine
 # buffer states and `%F` prints `<RT>/doc/help.txt`; pass the SAME

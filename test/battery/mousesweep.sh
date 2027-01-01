@@ -54,7 +54,7 @@
 # THE WORK DIRECTORY IS A CONSTANT LENGTH (`/tmp/mousesweep.XXXXXXXXXX`)
 # and s12's listening socket lives inside it.  Two runs whose $WORK
 # differ only in CONTENT are comparable and proving that is the
-# acceptance test (mouseverify.sh); two whose $WORK differ in LENGTH are
+# acceptance test (rows/mouse.sh); two whose $WORK differ in LENGTH are
 # not.
 #
 # DETERMINISM.  Multi-click detection compares the wall clock against

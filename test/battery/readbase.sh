@@ -23,9 +23,9 @@
 # Produces <outdir>/<label>.txt.  `--record` builds <goldens> from the
 # given binary: it runs the two sweeps, keeps their artifacts, and writes
 # <goldens>/expected.txt -- the same binary reading its own artifacts --
-# which is what readbaseverify.sh compares against.  The goldens are not
+# which is what rows/readbase.sh compares against.  The goldens are not
 # committed (they belong to one recording, not to the tree); see
-# readbaseverify.sh.
+# rows/readbase.sh.
 #
 # One nvim process per artifact, in a fresh work directory, so state one
 # read leaves behind cannot reach the next.

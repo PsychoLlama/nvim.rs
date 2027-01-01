@@ -1585,7 +1585,7 @@ end)
 -- filed as `vterm-screen-putglyph-narrow-null-deref.md`.  The port
 -- fixed it at B21-9 (`c613f92ab5`) and the row was re-baselined
 -- deliberately; the three kept sides still abort on it, which is the
--- exception set `termverify.sh` documents.
+-- exception set rows/term.sh documents.
 --
 -- `t91/palette-unset` WAS the other one, and it was OURS: the port's
 -- `get_config_string` freed the `g:terminal_color_N` string that

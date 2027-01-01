@@ -3,7 +3,7 @@
 # syntax patterns: every `syn match`/`syn region` pattern in
 # runtime/syntax/*.vim, deduplicated, compiled and matched under
 # 'regexpengine' 0, 1 and 2.  See synsweep.lua for how the patterns are
-# cut out and synverify.sh for why the row exists.
+# cut out and rows/syn.sh for why the row exists.
 #
 #   synsweep.sh <nvim-binary> <vimruntime> <outdir> <label>
 #

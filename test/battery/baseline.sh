@@ -23,7 +23,7 @@
 # price of never comparing against a stale corpus.  `rm -rf target/battery`
 # is always safe.
 #
-# `$<ROW>_BASELINE` still overrides, and `<row>verify.sh` still honours it --
+# `$<ROW>_BASELINE` still overrides, and `verify.sh <row>` honours it --
 # that is how a hand-cut baseline is compared against.
 set -euo pipefail
 
@@ -68,13 +68,13 @@ mkdir -p "$CACHE"
 echo "baseline: cutting $ROW at $SHA" >&2
 
 if [[ $ROW == probe ]]; then
-  # The probe has no verify.sh -- battery.sh runs it inline.  It exits
+  # The probe has no row file -- battery.sh runs it inline.  It exits
   # nonzero when a case's nvim does, which is data, not a failure of the cut.
   # Its scratch sits in this run's root, like every row's work dir.
   STARTPROBE_WORK=${STARTPROBE_WORK:-$BATTERY_TMP/startprobe} \
     python3 "$HERE/startprobe.py" "$BIN" "$CACHE/base.txt" >&2 || true
 else
-  "$HERE/${ROW}verify.sh" --cut "$BIN" "$CACHE" >&2
+  "$HERE/verify.sh" "$ROW" --cut "$BIN" "$CACHE" >&2
 fi
 
 # `compgen -G` would be the obvious test and is not available: bash's

@@ -71,7 +71,7 @@
 #
 # THE WORK DIRECTORY IS A CONSTANT LENGTH (`/tmp/menusweep.XXXXXXXXXX`).
 # Two runs whose $WORK differ only in CONTENT are comparable and proving
-# that is the acceptance test (menuverify.sh); two whose $WORK differ in
+# that is the acceptance test (rows/menu.sh); two whose $WORK differ in
 # LENGTH are not.
 #
 # MENUSWEEP_ONLY is a Lua pattern matched against each section name; it

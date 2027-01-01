@@ -58,7 +58,7 @@ rm -rf "$WORK"
 mkdir -p "$WORK/home"
 : >"$WORK/empty"
 
-TXT=$OUT/$LABEL-$PROBE.txt
+TXT=$OUT/$LABEL.$PROBE
 ERR=$OUT/$LABEL-$PROBE.err
 CASES=$OUT/$LABEL-$PROBE.list
 

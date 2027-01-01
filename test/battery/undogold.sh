@@ -17,7 +17,7 @@
 #                     mismatch down to the offending record
 #
 # Run once per binary, then `diff -r` the two <label> outputs; or use
-# undoverify.sh, which does that against the stored baseline.
+# rows/undo.sh, which does that against the stored baseline.
 #
 # Both runs reuse the same work directory path, because that path is what
 # 'undodir' munges into the undo file's *name* and what every message

@@ -14,7 +14,7 @@ of `*base/` in git; they are now **cut on demand** and cached under `target/`.
 just battery              # all 38, ~8 min warm, logs under target/battery-logs
 just battery my-label     # same, naming the log set
 just battery --jobs=12    # the rows 12 at a time (opt-in), verdicts in list order
-test/battery/keyverify.sh # one row, on its own — same cache, same pin
+test/battery/verify.sh key # one row, on its own — same cache, same pin
 ```
 
 These are **behaviour** gates, not correctness gates: a baseline records what
@@ -36,7 +36,7 @@ follows from it.
    would survive the mask and make every one of those rows differ on nothing
    but its own path.
 2. `baseline.sh <row>` prints `target/battery/base/<sha>/<row>base`, cutting it
-   on a miss by re-entering `<row>verify.sh --cut <nvim> <dir>`. The cut runs
+   on a miss by re-entering `verify.sh <row> --cut <nvim> <dir>`. The cut runs
    **the current tree's** sweep script and corpus — only the _binary_ comes
    from `BASE`. Scripts and corpora are versioned with the tree, and a row must
    always run the corpus it was just edited to run.
@@ -57,11 +57,13 @@ one.
 
 ## The rows
 
-Each row is `<name>verify.sh` (build + diff), `<name>sweep.sh` (sandbox,
+`verify.sh <name>` builds, runs and diffs any row. What is a row's own is
+`rows/<name>.sh` (what it watches, its artifacts, and a `run_sweep` when the
+usual call does not fit), `<name>sweep.sh` (sandbox,
 environment, the scrubs only the shell can see), `<name>sweep.lua` (the corpus)
 and a `<name>base/` cut into the cache. Six rows deviate: `sess` and `undo`
 use `<row>gold.{sh,lua}`, `ex` uses `ex-run.sh` + `exprobe.lua`/`parseprobe.lua`, and
-`decode` has no sweep at all — `decodeverify.sh` runs the six
+`decode` has no sweep at all — its row file runs the six
 `decodecorpus-*` files directly; `cont` runs `contlist.vim`/`contdict.vim`/
 `contblob.vim` directly, and `expr` runs the Vimscript driver `exprsweep.vim`
 over `exprcorpus.txt` and `exprcmds.txt`, and `msg` drives
@@ -121,7 +123,7 @@ later binary is compared against that file:
 
 ```sh
 test/battery/readbase.sh --record path/to/old/nvim runtime ~/goldens   # once
-just battery '' ~/goldens          # or: test/battery/readbaseverify.sh ~/goldens
+just battery '' ~/goldens          # or: GOLDENS=~/goldens test/battery/verify.sh readbase
 ```
 
 The goldens are a recording, not a function of the tree, so nothing about them
@@ -129,7 +131,7 @@ is committed and their baseline is not cut from `BASE`; without the directory
 argument the battery skips the row. A `MANIFEST` of hashes guards them against
 being edited after recording. ~2 s.
 
-Every `*verify.sh` and `*sweep.sh` carries a long header explaining what its row
+Every `rows/*.sh` and `*sweep.sh` carries a long header explaining what its row
 paid for. Read it before touching the row; several of them record a hazard that
 cost a whole slice to find.
 

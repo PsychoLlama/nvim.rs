@@ -27,7 +27,7 @@
 #   <label>.vals    one row per value case (captured text / value / error)
 #
 # Every record is numbered; `.vals` ends with `## LAST <n>`, which
-# msgverify.sh checks against the expected count so a driver that stopped
+# rows/msg.sh checks against the expected count so a driver that stopped
 # early cannot read IDENTICAL against a base that stopped at the same place.
 #
 # The work directory (the children's cwd, where the file cases write) is a

@@ -30,7 +30,7 @@
 -- EVERY RECORD CARRIES ITS CASE NUMBER and the run ends with
 -- `## LAST <n>`.  A driver that silently stops early (p34's `expr` row
 -- lost half its cases to a `return` for four slices) reads IDENTICAL
--- against a base that stopped at the same place; msgverify.sh checks the
+-- against a base that stopped at the same place; rows/msg.sh checks the
 -- `## LAST` line against the case count this file declares.
 
 local root = assert(os.getenv('NVIMRS_ROOT'), 'NVIMRS_ROOT unset')
