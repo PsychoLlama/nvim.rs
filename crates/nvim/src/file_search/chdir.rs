@@ -8,17 +8,18 @@
 #![forbid(unsafe_code)]
 
 use super::{FileNameOpts, find_directory_in_path};
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{fire_autocmds_for, has_event, is_autocmd_blocked};
+use crate::autocmd::{has_event, is_autocmd_blocked};
 use crate::cstr;
-use crate::eval::{get_v_event, restore_v_event};
+use crate::eval::VEvent;
 use crate::fileio::IoFailed;
 use crate::global_cell::GlobalCell;
 use crate::memory::XString;
 use crate::os::fs::{dirname_within, os_chdir};
 use crate::path::MAXPATHL;
 use crate::path::{path_fnamecmp, tail_start_with_separators};
-use crate::types::{BoolVarValue, CdCause, CdScope, SaveVEvent};
+use crate::types::{BoolVarValue, CdCause, CdScope};
 use crate::winlayer::Buf;
 use std::ffi::CStr;
 
@@ -53,8 +54,7 @@ pub(crate) fn do_autocmd_dirchanged(new_dir: &CStr, scope: CdScope, cause: CdCau
         CdCause::Manual | CdCause::Window | CdCause::Buffer => scope_name,
     };
 
-    let mut saved = SaveVEvent::default();
-    let dict = get_v_event(&mut saved);
+    let dict = VEvent::open();
     let key: &CStr = if pre { c"directory" } else { c"cwd" };
     let _ = dict.edit().add_str(key.to_bytes(), Some(new_dir));
     let _ = dict.edit().add_str(b"scope", Some(scope_name));
@@ -62,18 +62,14 @@ pub(crate) fn do_autocmd_dirchanged(new_dir: &CStr, scope: CdScope, cause: CdCau
         b"changed_window",
         BoolVarValue::from(cause == CdCause::Window),
     );
-    dict.edit().set_keys_readonly();
+    dict.seal();
 
-    fire_autocmds_for(
-        event,
-        Some(XString::from_cstr(pattern)),
-        Some(XString::from_cstr(new_dir)),
-        false,
-        Buf::current_or_none(),
-        None,
-    );
+    Fire::new(event, Buf::current_or_none())
+        .pattern(XString::from_cstr(pattern))
+        .afile(XString::from_cstr(new_dir))
+        .run();
 
-    restore_v_event(dict, &mut saved);
+    drop(dict);
     RECURSIVE.set(false);
 }
 

@@ -13,7 +13,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::{fire_autocmds_for, has_autocmd_fullname};
+use crate::autocmd::Fire;
+use crate::autocmd::has_autocmd_fullname;
 use crate::cstr;
 use crate::env::expand_env;
 use crate::formatted;
@@ -276,14 +277,7 @@ fn source_name(req: &SourceRequest) -> Result<(SourceCookie, XString), SourceErr
 /// Fire `event` with the script's name as `<amatch>` and `<afile>`.
 fn fire_source_event(event: AutoEvent, fname_exp: &CStr) -> bool {
     let name = XString::from_cstr(fname_exp);
-    fire_autocmds_for(
-        event,
-        Some(name.clone()),
-        Some(name),
-        false,
-        Buf::current_or_none(),
-        None,
-    )
+    Fire::new(event, Buf::current_or_none()).named(name).run()
 }
 
 /// Run the `SourceCmd` and `SourcePre` autocommands.

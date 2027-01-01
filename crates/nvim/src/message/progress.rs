@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::fire_autocmds_for;
+use crate::autocmd::Fire;
 use crate::types::builders::DictBuf;
 use core::ffi::{CStr, c_int};
 
@@ -192,5 +192,9 @@ pub fn do_autocmd_progress(msg_id: Object, msg: &[HlMessageChunk], msg_data: Opt
     // No file name, no buffer and no `:autocmd` argument block: the pattern
     // and the data are the whole of what this event carries.
     let data = Some(&event_data);
-    fire_autocmds_for(AutoEvent::Progress, Some(pattern), None, true, None, data);
+    Fire::new(AutoEvent::Progress, None)
+        .pattern(pattern)
+        .force(true)
+        .data(data)
+        .run();
 }

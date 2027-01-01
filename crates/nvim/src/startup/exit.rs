@@ -9,9 +9,8 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::autocmd::apply_autocmds_win;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{fire_autocmds, fire_autocmds_for};
 use crate::eval::vars::vim_var_bytes;
 use crate::global_cell::Emergency;
 use crate::log::LOGLVL_WRN;
@@ -145,7 +144,7 @@ pub fn getout(mut exitval: c_int) -> ! {
                     let bufref = BufRef::of(buffer);
                     let fname = buffer.read().name.shown().map(XString::from_cstr);
                     let event = AutoEvent::BufWinLeave;
-                    apply_autocmds_win(event, fname.clone(), fname, false, Some(buffer), Some(wp));
+                    Fire::new(event, buffer).named(fname).win(wp).run();
                     // The event may have wiped it; ask again before writing.
                     if let Some(buffer) = bufref.get() {
                         buf_set_changedtick(buffer, -1);
@@ -166,7 +165,7 @@ pub fn getout(mut exitval: c_int) -> ! {
                 let bufref = BufRef::of(buf);
                 let name = buf.read().name.shown().map(XString::from_cstr);
                 let some = Some(buf);
-                fire_autocmds_for(AutoEvent::BufUnload, name.clone(), name, false, some, None);
+                Fire::new(AutoEvent::BufUnload, some).named(name).run();
                 if !bufref.valid() {
                     // An autocommand deleted the buffer we were standing
                     // on, so the `b_next` link is gone with it.
@@ -229,7 +228,7 @@ fn with_autocmds_unblocked(event: AutoEvent) {
     if blocked {
         unblock_autocmds();
     }
-    fire_autocmds(event, false, Buf::current_or_none());
+    Fire::new(event, Buf::current_or_none()).run();
     if blocked {
         block_autocmds();
     }

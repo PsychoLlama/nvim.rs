@@ -28,7 +28,7 @@ use crate::eval::callback_to_string;
 use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear};
 use crate::eval::userfunc::CallStackAside;
 use crate::eval::vars::{get_vim_var_nr, set_cmdarg, set_vim_var_nr, vim_var_bytes};
-use crate::eval::{callback_call, get_v_event, last_set_msg, restore_v_event};
+use crate::eval::{VEvent, callback_call, last_set_msg};
 use crate::ex_docmd::{do_cmdline, ends_excmd, expand_sfile};
 use crate::ex_eval::{aborting, should_abort};
 use crate::fileio::{check_timestamps, file_pat_to_reg_pat, match_file_pat};
@@ -63,8 +63,8 @@ use crate::state::mode::LAST_MODE;
 use crate::state::{MODE_INSERT, MODE_NORMAL_BUSY, get_mode, get_real_state};
 use crate::types::builders::{ArrayBuf, DictBuf};
 use crate::types::{
-    ApiString, BufferHandle, Callback, Error, ExArg, Integer, LuaRef, Object, ProfTime, SaveVEvent,
-    ScriptCtx, Timestamp, VarNumber, Vv,
+    ApiString, BufferHandle, Callback, Error, ExArg, Integer, LuaRef, Object, ProfTime, ScriptCtx,
+    Timestamp, VarNumber, Vv,
 };
 use crate::window::{
     adopt_tabpage, check_lnums, check_lnums_nested, reset_lnums, snapshot_windows_scroll_size,
@@ -89,7 +89,7 @@ pub use self::block::*;
 pub use self::cleanup::*;
 pub use self::define::*;
 pub use self::events::*;
-pub use self::fire::*;
+pub(crate) use self::fire::*;
 pub use self::groups::*;
 pub use self::listing::*;
 pub use self::trigger::*;

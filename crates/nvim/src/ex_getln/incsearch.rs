@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::autocmd::Fire;
 use crate::charset::skip;
 use crate::cstr;
 use crate::mbyte::CaseMap;
@@ -30,7 +31,7 @@ pub(crate) fn trigger_cmd_autocmd(typechar: u8, evt: AutoEvent) {
     cmdline_autocmd(evt, cstr::in_bytes(&typestr));
 }
 
-/// C's `apply_autocmds(evt, fname, fname, false, CURBUF)`: the one shape
+/// Fire `evt` for the current buffer as `name`: the one shape
 /// every `Cmdline*`/`Cmdwin*` event is fired with, where `<afile>` and
 /// `<amatch>` are the same string.
 ///
@@ -41,13 +42,7 @@ pub(crate) fn cmdline_autocmd(evt: AutoEvent, name: &CStr) -> bool {
         return false;
     }
     let name = XString::from_cstr(name);
-    apply_autocmds(
-        evt,
-        Some(name.clone()),
-        Some(name),
-        false,
-        Buf::current_or_none(),
-    )
+    Fire::new(evt, Buf::current_or_none()).named(name).run()
 }
 
 /// Record everything about `window`'s view that an incremental search may scroll.

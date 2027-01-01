@@ -11,7 +11,7 @@
 //! autocommands, so each step reads the table afresh through its row index
 //! and pattern id: a define appends, a delete only marks (`pat` goes
 //! `None` under the index), and the walk's own bound is the `ausize`
-//! snapshot `apply_autocmds_group` took -- which is what keeps a handler
+//! snapshot [`Fire::run`](super::Fire::run) took -- which is what keeps a handler
 //! that defines more autocommands for its own event from looping forever.
 //! Compaction, the one thing that moves rows, waits for the last walk.
 

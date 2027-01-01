@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::memory::XString;
 use crate::option::vars::P_BG;
@@ -13,7 +14,6 @@ use crate::winlayer::Buf;
 use core::ffi::CStr;
 use hlgroup::defaults;
 
-use crate::autocmd::apply_autocmds;
 use crate::eval::vars::var_string_value;
 use crate::global_cell::GlobalCell;
 use crate::highlight::RgbValue;
@@ -88,13 +88,10 @@ pub(crate) fn load_colors(name: &CStr) -> bool {
 
     let buffer = Buf::current();
     let arg = buffer.read().name.shown().map(XString::from_cstr);
-    apply_autocmds(
-        AutoEvent::ColorSchemePre,
-        Some(XString::from_cstr(name)),
-        arg,
-        false,
-        Some(buffer),
-    );
+    Fire::new(AutoEvent::ColorSchemePre, buffer)
+        .pattern(XString::from_cstr(name))
+        .afile(arg)
+        .run();
     let pattern = [b"colors/", name.to_bytes(), b".*"].concat();
     // A NUL-terminated pattern this frame owns.
     let pattern = crate::cstr::owned(&pattern);
@@ -103,13 +100,10 @@ pub(crate) fn load_colors(name: &CStr) -> bool {
         // The scheme's own file may have changed the current buffer.
         let buffer = Buf::current();
         let arg = buffer.read().name.shown().map(XString::from_cstr);
-        apply_autocmds(
-            AutoEvent::ColorScheme,
-            Some(XString::from_cstr(name)),
-            arg,
-            false,
-            Some(buffer),
-        );
+        Fire::new(AutoEvent::ColorScheme, buffer)
+            .pattern(XString::from_cstr(name))
+            .afile(arg)
+            .run();
     }
 
     RECURSIVE.set(false);

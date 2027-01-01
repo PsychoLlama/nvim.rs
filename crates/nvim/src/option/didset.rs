@@ -14,8 +14,8 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{fire_autocmds, fire_autocmds_for};
 use crate::drawscreen::NO_SCREEN;
 use crate::input::cmdatom::atom_follow_changed;
 use crate::keycodes::SpecialKey;
@@ -211,8 +211,7 @@ pub(crate) fn did_set_buflisted(args: &mut OptSet) -> Result<(), OptError> {
         } else {
             AutoEvent::BufDelete
         };
-        let __hoisted_0 = Some(f.buf);
-        fire_autocmds(event as AutoEvent, true, __hoisted_0);
+        Fire::new(event, f.buf).force(true).run();
     }
     Ok(())
 }
@@ -728,14 +727,11 @@ pub(crate) fn do_syntax_autocmd(buffer: Buf, value_changed: bool) {
     buffer.set_b_flags(buffer.b_flags() | BufFlags::SYN_SET);
     let arg0 = Some(buffer.read().b_p_syn.get());
     let arg1 = buffer.read().name.shown().map(XString::from_cstr);
-    fire_autocmds_for(
-        AutoEvent::Syntax,
-        arg0,
-        arg1,
-        value_changed || SYN_RECURSIVE.get() == 1,
-        Some(buffer),
-        None,
-    );
+    Fire::new(AutoEvent::Syntax, buffer)
+        .pattern(arg0)
+        .afile(arg1)
+        .force(value_changed || SYN_RECURSIVE.get() == 1)
+        .run();
 }
 
 /// Source `spell/<lang>.vim` for a window whose 'spelllang' just changed.

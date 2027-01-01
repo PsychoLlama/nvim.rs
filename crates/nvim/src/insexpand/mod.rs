@@ -9,7 +9,6 @@ use crate::memory::XString;
 use crate::search::SearchFlags;
 use crate::tag::TagFlags;
 use crate::tag::{LSIZE, TAG_MANY, find_tag_names};
-use crate::types::eval::SAVE_V_EVENT_INIT;
 use core::ffi::{CStr, c_int, c_uint};
 
 use std::rc::Rc;
@@ -32,7 +31,7 @@ use crate::eval::typval::{
 };
 use crate::eval::userfunc::callback_call_retnr;
 use crate::eval::vars::set_vim_var_dict;
-use crate::eval::{callback_call, get_v_event, restore_v_event, set_ref_in_callback};
+use crate::eval::{VEvent, callback_call, set_ref_in_callback};
 use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
 use crate::ex_eval::aborting;
 use crate::extmark::{ExtmarkUndoObject, extmark_apply_undo};

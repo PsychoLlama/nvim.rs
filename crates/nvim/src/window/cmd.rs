@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::buffer::GETF_ALT;
 use crate::buffer::find_buffer_by_name;
 use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};

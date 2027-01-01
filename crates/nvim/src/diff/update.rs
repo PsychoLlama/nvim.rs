@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::autocmd::Fire;
 use crate::ex_docmd::{cmdmod_add_flags, cmdmod_flags, cmdmod_set_flags};
 use crate::memline::MlFlags;
 use crate::types::Failed;
@@ -336,6 +337,6 @@ pub(crate) fn diff_update(excmd: Option<&mut ExArg>) {
 /// events fired from the middle of a layout change.
 pub(crate) fn fire_diff_updated(buffer: Option<Buf>) {
     crate::window::window_layout_lock();
-    apply_autocmds(AutoEvent::DiffUpdated, None, None, false, buffer);
+    Fire::new(AutoEvent::DiffUpdated, buffer).run();
     crate::window::window_layout_unlock();
 }

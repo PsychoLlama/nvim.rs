@@ -24,7 +24,6 @@ use core::ffi::{CStr, c_int, c_uint};
 use i18n::tr_plural;
 use std::ffi::CString;
 
-use crate::autocmd::apply_autocmds_exarg;
 use crate::buffer::{BufFlags, buf_is_nofilename, buf_set_file_id};
 use crate::change::unchanged;
 use crate::context::{CtxSwitch, CtxSwitchFlags};

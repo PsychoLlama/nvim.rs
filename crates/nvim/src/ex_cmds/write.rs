@@ -14,11 +14,10 @@
 
 #![forbid(unsafe_code)]
 
-use super::{
-    GETFILE_ERROR, GETFILE_NOT_WRITTEN, GETFILE_OPEN_OTHER, GETFILE_SAME_FILE, buf_autocmd, do_bang,
-};
+use super::{GETFILE_ERROR, GETFILE_NOT_WRITTEN, GETFILE_OPEN_OTHER, GETFILE_SAME_FILE, do_bang};
 use crate::arglist::do_argfile;
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::autocmd::{augroup_exists_of, do_doautocmd};
 use crate::buffer::{
     BufFlags, BufRef, buf_dontwrite_msg, buf_hide, buf_is_dontwrite, buf_is_nofilename,
@@ -83,7 +82,7 @@ fn dialog_yesno_about(fmt: &CStr, name: Option<&CStr>) -> bool {
 /// new unlisted buffer so that it becomes the alternate file.
 pub fn rename_buffer(new_fname: &CStr) -> Result<(), Failed> {
     let buf = Buf::current_raw();
-    buf_autocmd(AutoEvent::BufFilePre, Buf::current());
+    fire(AutoEvent::BufFilePre, Buf::current());
     // buffer changed, don't change name now
     if buf != Buf::current_raw() {
         return Err(Failed);
@@ -118,7 +117,7 @@ pub fn rename_buffer(new_fname: &CStr) -> Result<(), Failed> {
         let _ = setaltfname(saved.full(), saved.shown(), Win::current().cursor().lnum());
     }
     drop(saved);
-    buf_autocmd(AutoEvent::BufFilePost, Buf::current());
+    fire(AutoEvent::BufFilePost, Buf::current());
     // Change directories when the 'acd' option is set.
     do_autochdir();
     Ok(())
@@ -443,8 +442,8 @@ fn confirm_partial_write(args: &mut ExArg) -> Result<(), Failed> {
 /// of soundness -- swapping a buffer's names with its own is a no-op.
 fn saveas_exchange_names(alt_buf: Buf) -> bool {
     let was_curbuf = Buf::current_raw();
-    buf_autocmd(AutoEvent::BufFilePre, Buf::current());
-    buf_autocmd(AutoEvent::BufFilePre, alt_buf);
+    fire(AutoEvent::BufFilePre, Buf::current());
+    fire(AutoEvent::BufFilePre, alt_buf);
     // buffer changed, don't change name now
     if Buf::current_raw() != was_curbuf || aborting() {
         return false;
@@ -458,11 +457,11 @@ fn saveas_exchange_names(alt_buf: Buf) -> bool {
         core::mem::swap(&mut alt_buf.edit().name, &mut Buf::current().edit().name);
     }
     buf_name_changed(Buf::current());
-    buf_autocmd(AutoEvent::BufFilePost, Buf::current());
-    buf_autocmd(AutoEvent::BufFilePost, alt_buf);
+    fire(AutoEvent::BufFilePost, Buf::current());
+    fire(AutoEvent::BufFilePost, alt_buf);
     if !alt_buf.b_p_bl() {
         alt_buf.set_b_p_bl(true);
-        buf_autocmd(AutoEvent::BufAdd, alt_buf);
+        fire(AutoEvent::BufAdd, alt_buf);
     }
     // buffer changed, don't write the file
     if Buf::current_raw() != was_curbuf || aborting() {

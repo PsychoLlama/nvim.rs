@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::api::private::converter::object_ref_to_vim;
+use crate::autocmd::Fire;
 use crate::buffer::BufRef;
 use crate::buffer::buf_is_nofile;
 use crate::charset::skip;
@@ -78,18 +79,11 @@ pub fn do_doautocmd(
         let Some(event) = event else {
             continue;
         };
-        let ran = apply_autocmds_group(
-            event,
-            Some(XString::from_bytes(pattern)),
-            None,
-            true,
-            group,
-            Buf::current_or_none(),
-            None,
-            None,
-            None,
-            false,
-        );
+        let ran = Fire::new(event, Buf::current_or_none())
+            .pattern(XString::from_bytes(pattern))
+            .force(true)
+            .group(group)
+            .run();
         if ran {
             nothing_done = false;
         }
@@ -195,8 +189,7 @@ fn deferred_event(
     let Some(buf) = find_buffer_by_handle(handle).unwrap_or_default() else {
         return;
     };
-    let mut save_v_event = SaveVEvent::default();
-    let v_event = get_v_event(&mut save_v_event);
+    let v_event = VEvent::open();
     if let Some(items) = data.as_ref().and_then(Object::as_dict) {
         for item in items {
             let mut tv = object_ref_to_vim(&item.value);
@@ -209,25 +202,20 @@ fn deferred_event(
             }
         }
     }
-    v_event.edit().set_keys_readonly();
+    v_event.seal();
 
     // `ev.win` is the window current before the switch may make another.
     let win = Win::current_or_none();
     let switch = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
-    apply_autocmds_group(
-        event,
-        fname,
-        fname_io,
-        false,
-        group,
-        Some(buf),
-        win,
-        None,
-        data.as_ref(),
-        false,
-    );
+    Fire::new(event, buf)
+        .pattern(fname)
+        .afile(fname_io)
+        .group(group)
+        .win(win)
+        .data(data.as_ref())
+        .run();
     switch.restore();
-    restore_v_event(v_event, &mut save_v_event);
+    drop(v_event);
 }
 
 /// Queue `OptionSet` for 'modified' on `buffer`, which just became
@@ -278,18 +266,10 @@ pub fn do_termresponse_autocmd(sequence: ApiString, channel_id: u64) {
     // A channel id fits an Integer: ids count up from 1.
     let chan = Integer::try_from(channel_id).expect("a channel id fits an Integer");
     let event_data = data.insert(c"chan", Object::integer(chan)).object();
-    apply_autocmds_group(
-        AutoEvent::TermResponse,
-        None,
-        None,
-        true,
-        AUGROUP_ALL,
-        None,
-        None,
-        None,
-        Some(&event_data),
-        false,
-    );
+    Fire::new(AutoEvent::TermResponse, None)
+        .force(true)
+        .data(&event_data)
+        .run();
     TERMRESPONSE_CHANGED.set(true);
     TERMRESPONSE_CHAN_ID.set(channel_id);
 }
@@ -301,12 +281,12 @@ pub fn do_termresponse_autocmd(sequence: ApiString, channel_id: u64) {
 pub fn may_trigger_vim_suspend_resume(suspend: bool) {
     if suspend && PENDING_VIMRESUME.get() == SuspendLatch::Idle {
         PENDING_VIMRESUME.set(SuspendLatch::Firing);
-        fire_autocmds(AutoEvent::VimSuspend, false, None);
+        Fire::new(AutoEvent::VimSuspend, None).run();
         PENDING_VIMRESUME.set(SuspendLatch::ResumeOwed);
     } else if !suspend && PENDING_VIMRESUME.get() == SuspendLatch::ResumeOwed {
         PENDING_VIMRESUME.set(SuspendLatch::Firing);
         put_job_on_main_loop(Box::new(|| {
-            fire_autocmds(AutoEvent::VimResume, false, None);
+            Fire::new(AutoEvent::VimResume, None).run();
             PENDING_VIMRESUME.set(SuspendLatch::Idle);
         }));
     }
@@ -319,22 +299,21 @@ pub fn do_autocmd_uienter(chanid: uint64_t, attached: bool) {
     }
     UIENTER_BUSY.set(true);
 
-    let mut save_v_event = SaveVEvent::default();
-    let dict = get_v_event(&mut save_v_event);
+    let dict = VEvent::open();
     debug_assert!(chanid < VarNumber::MAX as uint64_t);
     let _ = dict.edit().add_number(b"chan", chanid.cast_signed());
-    dict.edit().set_keys_readonly();
+    dict.seal();
 
-    fire_autocmds(
+    Fire::new(
         if attached {
             AutoEvent::UIEnter
         } else {
             AutoEvent::UILeave
         },
-        false,
         Buf::current_or_none(),
-    );
-    restore_v_event(dict, &mut save_v_event);
+    )
+    .run();
+    drop(dict);
 
     UIENTER_BUSY.set(false);
 }
@@ -347,15 +326,15 @@ pub fn do_autocmd_focusgained(gained: bool) {
     }
     FOCUSGAINED_BUSY.set(true);
 
-    fire_autocmds(
+    Fire::new(
         if gained {
             AutoEvent::FocusGained
         } else {
             AutoEvent::FocusLost
         },
-        false,
         Buf::current_or_none(),
-    );
+    )
+    .run();
     if gained && FOCUSGAINED_LAST_TIME.get().wrapping_add(2000 as Timestamp) < os_now() {
         check_timestamps(true);
         FOCUSGAINED_LAST_TIME.set(os_now());
@@ -381,13 +360,11 @@ pub fn do_filetype_autocmd(buffer: Buf, force: bool) -> bool {
     buffer.set_b_did_filetype(true);
     let arg0 = Some(buffer.read().b_p_ft.get());
     let arg1 = buffer.read().name.shown().map(XString::from_cstr);
-    let ret = apply_autocmds(
-        AutoEvent::FileType,
-        arg0,
-        arg1,
-        force || FT_RECURSIVE.get() == 1,
-        Some(buffer),
-    );
+    let ret = Fire::new(AutoEvent::FileType, buffer)
+        .pattern(arg0)
+        .afile(arg1)
+        .force(force || FT_RECURSIVE.get() == 1)
+        .run();
 
     drop(ft_recursing);
     SECURE.set(secure_save);

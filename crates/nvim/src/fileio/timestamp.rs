@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::buffer::BLN_DUMMY;
 use crate::buffer::BufFlags;
 use crate::cstr;
@@ -241,7 +242,7 @@ fn file_changed_shell(buffer: Buf, bufref: BufRef, reason: Reason) -> Fcs {
     let locked = Lock::all_buffers();
     let fname = buffer.read().name.shown().map(XString::from_cstr);
     let event = AutoEvent::FileChangedShell;
-    let handled = fire_autocmds_for(event, fname.clone(), fname, false, Some(buffer), None);
+    let handled = Fire::new(event, buffer).named(fname).run();
     drop(locked);
     BUSY.set(false);
 
@@ -499,7 +500,7 @@ pub(crate) fn buf_check_timestamp(buffer: Buf) -> TimestampCheck {
     if bufref.valid() && retval != TimestampCheck::Unchanged {
         let fname = buffer.read().name.shown().map(XString::from_cstr);
         let post = AutoEvent::FileChangedShellPost;
-        fire_autocmds_for(post, fname.clone(), fname, false, Some(buffer), None);
+        Fire::new(post, buffer).named(fname).run();
     }
     retval
 }

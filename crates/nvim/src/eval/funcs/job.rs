@@ -3,7 +3,7 @@
 
 use super::f_environ;
 use crate::api::private::helpers::{dict_set_var, scope_vars};
-use crate::autocmd::apply_autocmds;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::buffer::buf_close_terminal;
 use crate::channel::defs::ChannelPart;
@@ -562,7 +562,7 @@ fn attach_terminal(id: uint64_t, cwd: &CStr, cmd: &CStr) {
     // Held for the autocommands below, which may close the terminal.
     let held = ChannelRef::new(id);
     channel_terminal_alloc(buf, id);
-    apply_autocmds(AutoEvent::BufFilePre, None, None, false, Some(buf));
+    Fire::new(AutoEvent::BufFilePre, buf).run();
 
     // The autocommand may have closed the terminal out from under us,
     // which is what each of these three re-tests is for.
@@ -591,7 +591,7 @@ fn attach_terminal(id: uint64_t, cwd: &CStr, cmd: &CStr) {
         name.truncate(MAXPATHL as usize - 1);
         let name = XString::from_bytes(&name);
         let _ = buf.set_name(Some(name.as_cstr()), None, true);
-        apply_autocmds(AutoEvent::BufFilePost, None, None, false, Some(buf));
+        Fire::new(AutoEvent::BufFilePost, buf).run();
 
         if terminal_live(id) {
             // Locked so that the two variables cannot be swapped out

@@ -13,7 +13,6 @@ use super::*;
 use crate::cmdexpand::defs::{BackslashEscape, ExpandContext};
 use crate::cmdexpand::{Expanded, WildMode, WildOpts};
 use crate::cstr;
-use crate::eval::typval::DictRef;
 use crate::guard::{Allow, Depth};
 use crate::input::cmdatom::atom_cmdline_set;
 use crate::input::typeahead;
@@ -143,18 +142,16 @@ pub(crate) fn ui_ext_cmdline_hide(abort: bool) {
     }
 }
 
-/// Set `v:event` to a dictionary describing the command line, for the
-/// `CmdlineEnter`/`CmdlineLeave` autocommands.  Answers the dictionary,
-/// which the caller hands back to `restore_v_event`.
-///
-pub(crate) fn cmdline_event_dict(save_v_event: &mut SaveVEvent, cmdtype: &CStr) -> DictRef {
-    let dict = get_v_event(save_v_event);
-    let _ = dict.edit().add_str(b"cmdtype", Some(cmdtype));
-    let _ = dict
+/// `v:event` for the `CmdlineEnter`, `CmdlineChanged` and `CmdlineLeave`
+/// autocommands: which command line it is.
+pub(crate) fn cmdline_event(cmdtype: &CStr) -> VEvent {
+    let event = VEvent::open();
+    let _ = event.edit().add_str(b"cmdtype", Some(cmdtype));
+    let _ = event
         .edit()
         .add_number(b"cmdlevel", VarNumber::from(Cc::current().level()));
-    dict.edit().set_keys_readonly();
-    dict
+    event.seal();
+    event
 }
 
 /// Internal entry point for cmdline mode.
@@ -341,16 +338,15 @@ fn fire_cmdline_enter(cmdline_type: u8) {
         return;
     }
     let firstcbuf = [cmdline_type, 0];
-    let mut save_v_event: SaveVEvent = SAVE_V_EVENT_INIT;
-    let dict = cmdline_event_dict(&mut save_v_event, cstr::in_bytes(&firstcbuf));
+    let dict = cmdline_event(cstr::in_bytes(&firstcbuf));
 
-    // C's TRY_WRAP. restore_v_event() runs *inside* the try here and outside
+    // C's TRY_WRAP. `v:event` goes back *inside* the try here and outside
     // it at CmdlineLeave; that asymmetry is upstream's.
     let mut err: Error = Error::none();
     let mut tstate: TryState = TryState::INIT;
     try_enter(&mut tstate);
     cmdline_autocmd(AutoEvent::CmdlineEnter, cstr::in_bytes(&firstcbuf));
-    restore_v_event(dict, &mut save_v_event);
+    drop(dict);
     err.absorb(try_leave(&tstate));
 
     if err.is_set() {
@@ -404,8 +400,7 @@ fn fire_cmdline_leave(s: &mut CommandLineState) -> Error {
 
     if has_event(AutoEvent::CmdlineLeave) {
         let firstcbuf = [s.cmdline_type, 0];
-        let mut save_v_event: SaveVEvent = SAVE_V_EVENT_INIT;
-        let dict = cmdline_event_dict(&mut save_v_event, cstr::in_bytes(&firstcbuf));
+        let dict = cmdline_event(cstr::in_bytes(&firstcbuf));
         // Not readonly, unlike the keys above:
         let _ = dict.edit().add_bool(
             b"abort",
@@ -426,7 +421,7 @@ fn fire_cmdline_leave(s: &mut CommandLineState) -> Error {
         if dict_get_number(Some(&dict.read()), b"abort") != 0 {
             s.gotesc = true;
         }
-        restore_v_event(dict, &mut save_v_event);
+        drop(dict);
     }
     err
 }

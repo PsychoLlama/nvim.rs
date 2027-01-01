@@ -26,6 +26,7 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::keycodes::ReplaceFlags;
 use crate::mbyte::Codepoint;
@@ -37,7 +38,6 @@ use std::ffi::CString;
 use std::rc::Rc;
 
 use crate::ascii::ascii_iswhite;
-use crate::autocmd::fire_autocmds_for;
 use crate::eval::typval::{DictRef, ListRef, tv_dict_alloc, tv_list_alloc};
 use crate::global_cell::GlobalCell;
 use crate::guard::Lock;
@@ -354,14 +354,9 @@ pub(crate) fn show_popupmenu() {
 
     // The autocmd may redefine menus, which is why the search below runs
     // afterwards.
-    fire_autocmds_for(
-        AutoEvent::MenuPopup,
-        Some(XString::from_cstr(mode)),
-        None,
-        false,
-        Buf::current_or_none(),
-        None,
-    );
+    Fire::new(AutoEvent::MenuPopup, Buf::current_or_none())
+        .pattern(XString::from_cstr(mode))
+        .run();
 
     // "PopUp" followed by this mode's letters; a longer name still matches,
     // as the C prefix compare did. Only show a popup when it is defined and

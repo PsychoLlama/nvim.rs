@@ -28,6 +28,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::*;
+use crate::autocmd::Fire;
 use crate::id_table::ViewTable;
 use crate::memory::XString;
 use crate::quickfix::model::QfId;
@@ -269,14 +270,11 @@ pub(crate) fn fire_qf_autocmd(event: AutoEvent, name: &CStr, on_fname: bool) -> 
     } else {
         None
     };
-    fire_autocmds_for(
-        event,
-        Some(XString::from_cstr(name)),
-        fname,
-        on_fname,
-        Buf::current_or_none(),
-        None,
-    )
+    Fire::new(event, Buf::current_or_none())
+        .pattern(XString::from_cstr(name))
+        .afile(fname)
+        .force(on_fname)
+        .run()
 }
 
 // ---------------------------------------------------------------------------

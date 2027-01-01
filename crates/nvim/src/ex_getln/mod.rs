@@ -10,7 +10,7 @@ use crate::api::private::helpers::{try_enter, try_leave};
 use crate::api::vim::nvim_create_buf;
 use crate::ascii::{ascii_isspace, ascii_iswhite};
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{apply_autocmds, block_autocmds, has_event, unblock_autocmds};
+use crate::autocmd::{block_autocmds, has_event, unblock_autocmds};
 use crate::buffer::{buf_clear, buf_set_changedtick, buf_valid, do_buffer, find_buf};
 use crate::charset::{ptr2cells_at, vim_is_ident_char, vim_iswordc};
 use crate::cmdexpand::defs::{Expand, ExpandContext};
@@ -39,7 +39,7 @@ use crate::eval::typval::{
     tv_get_number_chk,
 };
 use crate::eval::vars::{globvar_dict, heredoc_get, set_vim_var_char};
-use crate::eval::{callback_call, eval_has_provider, get_echo_hl_id, get_v_event, restore_v_event};
+use crate::eval::{VEvent, callback_call, eval_has_provider, get_echo_hl_id};
 use crate::ex_cmds::rename_buffer;
 use crate::ex_docmd::state::{CMDMOD, EX_NORMAL_BUSY, EXEC_FROM_REG, NEW_LAST_CMDLINE};
 use crate::ex_docmd::{
@@ -135,11 +135,10 @@ use crate::state::{
 };
 use crate::strings::escaped_bytes;
 use crate::types::Key;
-use crate::types::eval::SAVE_V_EVENT_INIT;
 use crate::types::{
     ApiString, Array, Boolean, Buffer, Callback, CmdAddr, CmdLine, CmdMod, CmdParseInfo,
     CmdParseMagic, ColNr, Direction, DispTick, Error, ExArg, Handle, Integer, LineNr, Object,
-    OptInt, Pos, ProfTime, SaveVEvent, TypVal, VarNumber,
+    OptInt, Pos, ProfTime, TypVal, VarNumber,
 };
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{UI_CMDLINE, UI_MESSAGES};

@@ -77,7 +77,7 @@
 //!
 //! ```ignore
 //! let id = win.id();                  // a field load; the address is dropped
-//! apply_autocmds(AutoEvent::BufLeave, ...);
+//! fire(AutoEvent::BufLeave, ...);
 //! let Some(mut win) = id.get() else {
 //!     return;                         // it did not survive
 //! };

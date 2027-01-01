@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::global_cell::GlobalCell;
 use crate::id_table::{TableId, ViewTable};
@@ -25,8 +26,8 @@ use crate::types::LineNr;
 use crate::winlayer::TabPage;
 use crate::winlayer::{Buf, Win};
 
+use crate::autocmd::has_event;
 use crate::autocmd::state::{LAST_CURSORMOVED, LAST_CURSORMOVED_WIN};
-use crate::autocmd::{apply_autocmds, has_event};
 use crate::buffer::fileinfo;
 use crate::diff::diff_update;
 use crate::diff::state::DIFF_NEED_SCROLLBIND;
@@ -648,5 +649,5 @@ pub(crate) fn exec_stuffed(cmd_arg: Option<&mut CmdArg>) {
 
 /// Fire `event` on the current buffer, with no file name to match against.
 fn fire_on_curbuf(event: AutoEvent) {
-    apply_autocmds(event, None, None, false, Buf::current_or_none());
+    Fire::new(event, Buf::current_or_none()).run();
 }

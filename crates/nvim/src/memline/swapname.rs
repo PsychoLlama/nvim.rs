@@ -12,7 +12,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::autocmd::fire_autocmds_for;
+use crate::autocmd::Fire;
 use crate::buffer::BufFlags;
 use crate::cstr;
 use crate::dialog::{Button, DialogKind};
@@ -335,7 +335,7 @@ fn do_swapexists(buffer: Buf, fname: &CStr) -> Option<SwapExistsChoice> {
     // allowed from here.
     let locked = Lock::all_buffers();
     let arg = buffer.read().name.shown().map(XString::from_cstr);
-    fire_autocmds_for(AutoEvent::SwapExists, arg, None, false, None, None);
+    Fire::new(AutoEvent::SwapExists, None).pattern(arg).run();
     drop(locked);
 
     set_vim_var_string(Vv::Swapname, None);

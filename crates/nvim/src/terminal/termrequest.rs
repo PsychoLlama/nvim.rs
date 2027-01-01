@@ -19,12 +19,13 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::AUGROUP_ALL;
+use crate::autocmd::Fire;
 use crate::winlayer::buffer;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{apply_autocmds_group, has_event};
+use crate::autocmd::has_event;
 use crate::eval::vars::set_vim_var_string;
 use crate::highlight::hl_add_url;
 use crate::types::builders::{ArrayBuf, DictBuf};
@@ -155,18 +156,11 @@ fn report(request: &mut TermRequest, term: Term, buffer: Buf) {
     // TermRequest against a live buffer; nothing of the terminal is
     // borrowed across it.
     let (event, buffer) = (AutoEvent::TermRequest, Some(buffer));
-    apply_autocmds_group(
-        event,
-        None,
-        None,
-        true,
-        group,
-        buffer,
-        None,
-        None,
-        Some(&data),
-        false,
-    );
+    Fire::new(event, buffer)
+        .force(true)
+        .group(group)
+        .data(&data)
+        .run();
     term.read().release();
 
     // Let writes through again before flushing what the handler wrote, or

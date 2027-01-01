@@ -38,8 +38,8 @@
 
 use crate::ascii::{ascii_isspace, ascii_iswhite, ascii_iswhite_nl_or_nul, ascii_isxdigit};
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::has_event;
 use crate::autocmd::state::{DID_CURSORHOLD, LAST_CURSORMOVED, LAST_CURSORMOVED_WIN};
-use crate::autocmd::{apply_autocmds, has_event};
 use crate::buffer::buf_is_cmdwin;
 use crate::buffer::{buf_is_empty, buf_is_prompt, buf_is_quickfix, buf_meta_total};
 use crate::change::{

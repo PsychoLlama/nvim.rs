@@ -8,13 +8,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::eval::HeldFunc;
 use crate::memory::XString;
 use crate::winlayer::Win;
 use std::rc::Rc;
 
 use super::*;
-use crate::autocmd::fire_autocmds_for;
 use crate::eval::funcs::{call_internal_func_named, call_internal_method_named};
 use crate::eval::typval::CallFrame;
 use crate::eval::typval::{DictRef, PartialRef, index_of};
@@ -291,14 +291,10 @@ fn find_or_load_func(rfname: &[u8], rfname_c: &CStr) -> Option<Rc<UserFunc>> {
     // Trigger FuncUndefined, which may load the function.
     let event = AutoEvent::FuncUndefined;
     if func.is_none()
-        && fire_autocmds_for(
-            event,
-            Some(XString::from_cstr(rfname_c)),
-            Some(XString::from_cstr(rfname_c)),
-            true,
-            None,
-            None,
-        )
+        && Fire::new(event, None)
+            .named(XString::from_cstr(rfname_c))
+            .force(true)
+            .run()
         && !aborting()
     {
         func = find_func(rfname);

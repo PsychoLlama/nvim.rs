@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::arglist::expand_arglist;
+use crate::autocmd::Fire;
 use crate::buffer::{BufFlags, find_buffer_by_name};
 use crate::charset::skip;
 use crate::context::{CtxSwitch, CtxSwitchFlags};
@@ -464,7 +465,11 @@ impl Buf {
         let aco = CtxSwitch::to_buf(self, CtxSwitchFlags::NONE);
         let arg0 = Some(self.read().b_p_ft.get());
         let arg1 = self.read().name.shown().map(XString::from_cstr);
-        fire_autocmds_for(AutoEvent::FileType, arg0, arg1, true, Some(self), None);
+        Fire::new(AutoEvent::FileType, self)
+            .pattern(arg0)
+            .afile(arg1)
+            .force(true)
+            .run();
         do_modelines(OptionSetFlags::NOWIN);
         drop(aco);
     }

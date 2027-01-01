@@ -5,7 +5,7 @@ use crate::api::private::helpers::{
     api_dict_to_keydict, api_set_sctx, api_typename, find_buffer_by_handle, try_enter, try_leave,
 };
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{apply_autocmds, has_event};
+use crate::autocmd::has_event;
 use crate::ex_docmd::{
     CmdError, builtin_command_cstr, excmd_get_argt, execute_cmd, getargcmd, getargopt,
     invalid_range, is_cmd_ni, is_map_cmd, parse_cmdline, replace_makeprg, set_cmd_count,

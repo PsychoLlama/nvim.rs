@@ -1,12 +1,11 @@
-//! Firing: `apply_autocmds` and the walk it sets up.
+//! Firing: [`Fire`] and the walk it sets up.
 //!
-//! [`apply_autocmds_group`] is the whole event: it decides whether anything
+//! [`Fire::run`] is the whole event: it decides whether anything
 //! matches, saves and swaps the editor state an autocommand is allowed to
 //! see (`<afile>`, `<abuf>`, `v:event`, the search patterns, the redo
 //! buffer), runs the matching commands through `do_cmdline` with an
-//! `AutoPatCmd` as the walk's cursor, then unwinds all of it.  The
-//! three `apply_autocmds*` entry points above it differ only in what they
-//! pass and what they return.
+//! `AutoPatCmd` as the walk's cursor, then unwinds all of it.  [`Fire`]
+//! carries what a caller has to say about it.
 //!
 //! The walk's cursor, `patcmd`, owns copies of every name it matches
 //! against, so the caller's names are only read before anything runs. What
@@ -95,158 +94,6 @@ fn keeps_changed_flag(event: AutoEvent) -> bool {
     )
 }
 
-/// Fire `event`, in every group, with no file name: the patterns match the
-/// buffer's name, as no `fname` asks of [`apply_autocmds`].
-pub fn fire_autocmds(event: AutoEvent, force: bool, buffer: Option<Buf>) -> bool {
-    apply_autocmds(event, None, None, force, buffer)
-}
-
-/// Fire `event`, in every group, matching the patterns against `pattern`
-/// (or the buffer's name, for `None`) with `afile` as `<afile>`, and `data`
-/// as the handlers' `data` -- `nvim_exec_autocmds`' `data`, a `Progress`
-/// message's fields.
-pub(crate) fn fire_autocmds_for(
-    event: AutoEvent,
-    pattern: Option<XString>,
-    afile: Option<XString>,
-    force: bool,
-    buffer: Option<Buf>,
-    data: Option<&Object>,
-) -> bool {
-    apply_autocmds_group(
-        event,
-        pattern,
-        afile,
-        force,
-        AUGROUP_ALL,
-        buffer,
-        None,
-        None,
-        data,
-        false,
-    )
-}
-
-/// Fire `event`, in every group, matching the patterns against `pattern`
-/// (or the buffer's name, for `None`) with `afile` as `<afile>`.
-///
-/// The names are owned: the call takes them, so nothing an autocommand
-/// frees -- a buffer's name, an option's value -- can be a name it is still
-/// using.
-pub fn apply_autocmds(
-    event: AutoEvent,
-    pattern: Option<XString>,
-    afile: Option<XString>,
-    force: bool,
-    buffer: Option<Buf>,
-) -> bool {
-    apply_autocmds_group(
-        event,
-        pattern,
-        afile,
-        force,
-        AUGROUP_ALL,
-        buffer,
-        None,
-        None,
-        None,
-        false,
-    )
-}
-
-/// [`apply_autocmds`] for an event about window `win`, which a Lua handler
-/// is told as `ev.win` (the current window for `None`).
-pub(crate) fn apply_autocmds_win(
-    event: AutoEvent,
-    pattern: Option<XString>,
-    afile: Option<XString>,
-    force: bool,
-    buffer: Option<Buf>,
-    win: Option<Win>,
-) -> bool {
-    apply_autocmds_group(
-        event,
-        pattern,
-        afile,
-        force,
-        AUGROUP_ALL,
-        buffer,
-        win,
-        None,
-        None,
-        false,
-    )
-}
-
-/// `fire_autocmds_for` passing an `ExArg` on, so that `v:cmdarg` and
-/// `v:cmdbang` are set for the handlers: fire `event` in every group,
-/// matching the patterns against `pattern` (or the buffer's name, for
-/// `None`) with `afile` as `<afile>`. The names are owned, as
-/// [`apply_autocmds`]' are.
-pub fn apply_autocmds_exarg(
-    event: AutoEvent,
-    pattern: Option<XString>,
-    afile: Option<XString>,
-    force: bool,
-    buffer: Option<Buf>,
-    excmd: Option<&mut ExArg>,
-) -> bool {
-    apply_autocmds_group(
-        event,
-        pattern,
-        afile,
-        force,
-        AUGROUP_ALL,
-        buffer,
-        None,
-        excmd,
-        None,
-        false,
-    )
-}
-
-/// [`apply_autocmds_retval`] with no names: `buffer`'s event, which may turn
-/// `retval` into `Err` -- it can only lose a result, never claim one.
-pub(crate) fn fire_autocmds_retval<T>(
-    event: AutoEvent,
-    buffer: Buf,
-    retval: &mut Result<T, Failed>,
-) -> bool {
-    apply_autocmds_retval(event, None, None, false, buffer, retval)
-}
-
-/// [`apply_autocmds`] threaded through a caller's result: it does nothing
-/// once that is `Err` and `should_abort` agrees, and turns it to `Err` if a
-/// handler aborted.
-pub fn apply_autocmds_retval<T>(
-    event: AutoEvent,
-    pattern: Option<XString>,
-    afile: Option<XString>,
-    force: bool,
-    buffer: Buf,
-    retval: &mut Result<T, Failed>,
-) -> bool {
-    if should_abort(retval.is_err()) {
-        return false;
-    }
-    let did_cmd = apply_autocmds_group(
-        event,
-        pattern,
-        afile,
-        force,
-        AUGROUP_ALL,
-        Some(buffer),
-        None,
-        None,
-        None,
-        false,
-    );
-    if did_cmd && aborting() {
-        *retval = Err(Failed);
-    }
-    did_cmd
-}
-
 /// Whether 'eventignorewin' keeps `event` from firing for `buffer`: it is
 /// per window, so the question is whether *every* window showing the
 /// buffer ignores it. Only window-local events can be listed there.
@@ -269,62 +116,177 @@ fn ignored_in_every_window(event: AutoEvent, buffer: Option<Buf>) -> bool {
         .all(|wp| event_ignored(event, wp.read().w_onebuf_opt.wo_eiw.bytes(), true))
 }
 
-/// Fire `event` for `buffer`, running every autocommand in `group` whose
-/// pattern matches.
+/// A firing of one event, to be [`run`](Self::run).
 ///
-/// Answers whether any autocommand was executed. Every reason not to fire
-/// is [`may_fire`]'s ([`Bypassed`]); the two things that happen either way -- wiping a
-/// buffer's own autocommands, and remembering that `FileType` ran -- are
-/// here, after the firing.
-///
-/// `pattern` is what the patterns match (the buffer's name for `None`) and
-/// `afile` is `<afile>`; both are owned, as [`apply_autocmds`] says why.
-/// `data` is the caller's, which a Lua handler is given a copy of.
-pub fn apply_autocmds_group(
+/// Without more, it runs the matching autocommands of every group, with the
+/// patterns matched against the buffer's name.
+#[derive(Debug)]
+#[must_use = "nothing fires until `run`"]
+pub(crate) struct Fire<'a, 'line> {
     event: AutoEvent,
+    buffer: Option<Buf>,
     pattern: Option<XString>,
     afile: Option<XString>,
     force: bool,
     group: ::core::ffi::c_int,
-    buffer: Option<Buf>,
     win: Option<Win>,
-    excmd: Option<&mut ExArg>,
-    data: Option<&Object>,
-    with_buf: bool,
-) -> bool {
-    let mut switch = None;
-    // Either way it was bypassed, the two things below still happen.
-    let retval = may_fire(event, buffer, force).is_ok() && {
-        // `ev.win`, decided before a switch can make another window
-        // current.
-        let winid = win
-            .or_else(Win::current_or_none)
-            .map_or(0, |w| w.handle().get());
-        if with_buf
-            && let Some(target) = buffer
-            && Some(target) != Buf::current_or_none()
-        {
-            switch = Some(CtxSwitch::to_buf(target, CtxSwitchFlags::NONE));
+    excmd: Option<&'a mut ExArg<'line>>,
+    data: Option<&'a Object>,
+    in_buffer: bool,
+}
+
+impl<'a, 'line> Fire<'a, 'line> {
+    /// `event` for `buffer`: the `<abuf>` of the handlers, whose buffer-local
+    /// ones run. `None` is an event about no buffer, which is not the same as
+    /// one about the current buffer.
+    pub(crate) fn new(event: AutoEvent, buffer: impl Into<Option<Buf>>) -> Self {
+        Fire {
+            event,
+            buffer: buffer.into(),
+            pattern: None,
+            afile: None,
+            force: false,
+            group: AUGROUP_ALL,
+            win: None,
+            excmd: None,
+            data: None,
+            in_buffer: false,
         }
-        let save_autocmd_winid = AUTOCMD_WINID.replace(winid);
-        let fired = fire(event, pattern, afile, group, buffer, excmd, data);
-        AUTOCMD_WINID.set(save_autocmd_winid);
-        fired
-    };
-
-    // Wiping a buffer takes its buffer-local autocommands with it,
-    // whether or not anything fired.
-    if let (AutoEvent::BufWipeout, Some(buffer)) = (event, buffer) {
-        aubuflocal_remove(buffer);
-    }
-    if retval && event == AutoEvent::FileType {
-        Buf::current().set_b_au_did_filetype(true);
-    }
-    if let Some(switch) = switch {
-        switch.restore();
     }
 
-    retval
+    /// Match the patterns against `name` rather than the buffer's name.
+    ///
+    /// The names are owned: nothing an autocommand frees -- a buffer's name,
+    /// an option's value -- can be a name the firing is still using.
+    pub(crate) fn pattern(mut self, name: impl Into<Option<XString>>) -> Self {
+        self.pattern = name.into();
+        self
+    }
+
+    /// Have `<afile>` be `name`.
+    pub(crate) fn afile(mut self, name: impl Into<Option<XString>>) -> Self {
+        self.afile = name.into();
+        self
+    }
+
+    /// Both [`pattern`](Self::pattern) and [`afile`](Self::afile).
+    pub(crate) fn named(self, name: impl Into<Option<XString>>) -> Self {
+        let name = name.into();
+        self.pattern(name.clone()).afile(name)
+    }
+
+    /// Fire even from inside an autocommand that is not `++nested`.
+    pub(crate) fn force(mut self, force: bool) -> Self {
+        self.force = force;
+        self
+    }
+
+    /// Run the autocommands of `group` only.
+    pub(crate) fn group(mut self, group: ::core::ffi::c_int) -> Self {
+        self.group = group;
+        self
+    }
+
+    /// The window the event is about, which a Lua handler is told as `ev.win`:
+    /// the current window unless given.
+    pub(crate) fn win(mut self, win: impl Into<Option<Win>>) -> Self {
+        self.win = win.into();
+        self
+    }
+
+    /// Set `v:cmdarg` and `v:cmdbang` from `excmd` for the handlers.
+    pub(crate) fn excmd(mut self, excmd: Option<&'a mut ExArg<'line>>) -> Self {
+        self.excmd = excmd;
+        self
+    }
+
+    /// Give a Lua handler a copy of `data` as `ev.data`.
+    pub(crate) fn data(mut self, data: impl Into<Option<&'a Object>>) -> Self {
+        self.data = data.into();
+        self
+    }
+
+    /// Whether the handlers run with the event's buffer current.
+    pub(crate) fn in_buffer(mut self, in_buffer: bool) -> Self {
+        self.in_buffer = in_buffer;
+        self
+    }
+
+    /// [`run`](Self::run), threaded through a caller's result: it does nothing
+    /// once that is `Err` and `should_abort` agrees, and turns it to `Err` if a
+    /// handler aborted. It can only lose a result, never claim one.
+    pub(crate) fn run_into<T>(self, retval: &mut Result<T, Failed>) -> bool {
+        if should_abort(retval.is_err()) {
+            return false;
+        }
+        let did_cmd = self.run();
+        if did_cmd && aborting() {
+            *retval = Err(Failed);
+        }
+        did_cmd
+    }
+
+    /// Fire the event. Answers whether any autocommand was executed.
+    ///
+    /// Every reason not to fire is [`may_fire`]'s ([`Bypassed`]); the two
+    /// things that happen either way -- wiping a buffer's own autocommands,
+    /// and remembering that `FileType` ran -- are here, after the firing.
+    pub(crate) fn run(self) -> bool {
+        let Fire {
+            event,
+            buffer,
+            pattern,
+            afile,
+            force,
+            group,
+            win,
+            excmd,
+            data,
+            in_buffer,
+        } = self;
+        let mut switch = None;
+        // Either way it was bypassed, the two things below still happen.
+        let retval = may_fire(event, buffer, force).is_ok() && {
+            // `ev.win`, decided before a switch can make another window
+            // current.
+            let winid = win
+                .or_else(Win::current_or_none)
+                .map_or(0, |w| w.handle().get());
+            if in_buffer
+                && let Some(target) = buffer
+                && Some(target) != Buf::current_or_none()
+            {
+                switch = Some(CtxSwitch::to_buf(target, CtxSwitchFlags::NONE));
+            }
+            let save_autocmd_winid = AUTOCMD_WINID.replace(winid);
+            let fired = run_matching(event, pattern, afile, group, buffer, excmd, data);
+            AUTOCMD_WINID.set(save_autocmd_winid);
+            fired
+        };
+
+        // Wiping a buffer takes its buffer-local autocommands with it,
+        // whether or not anything fired.
+        if let (AutoEvent::BufWipeout, Some(buffer)) = (event, buffer) {
+            aubuflocal_remove(buffer);
+        }
+        if retval && event == AutoEvent::FileType {
+            Buf::current().set_b_au_did_filetype(true);
+        }
+        if let Some(switch) = switch {
+            switch.restore();
+        }
+
+        retval
+    }
+}
+
+/// Fire `event` for `buffer` and nothing more. Answers whether any autocommand
+/// was executed.
+///
+/// **Nothing the caller derived from a window or buffer survives this**: a
+/// handler may close windows, switch tab pages or wipe the buffer.
+pub(crate) fn fire(event: AutoEvent, buffer: Buf) -> bool {
+    Fire::new(event, buffer).run()
 }
 
 /// Why `event` does not fire for `buffer` now. Every reason is silent but
@@ -471,7 +433,7 @@ fn publish_names(
 /// Fire `event`, which [`may_fire`] allowed: save and swap the state an
 /// autocommand may see, walk the matching autocommands, and unwind it all.
 /// Answers whether anything matched.
-fn fire(
+fn run_matching(
     event: AutoEvent,
     pattern: Option<XString>,
     afile: Option<XString>,

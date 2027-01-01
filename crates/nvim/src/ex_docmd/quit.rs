@@ -10,9 +10,8 @@
 //! any of them refuses, because the checks themselves look at it.
 #![forbid(unsafe_code)]
 
-use crate::autocmd::apply_autocmds_win;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::fire_autocmds;
 use crate::buffer::Closing;
 use crate::buffer::buf_hide;
 use crate::ex_cmds2::CheckFlags;
@@ -100,14 +99,10 @@ pub(crate) fn before_quit_autocmds(window: Win, quit_all: bool, forceit: bool) -
         set_vim_var_string(Vv::Exitreason, Some(b"quit"));
     }
     let name = None;
-    apply_autocmds_win(
-        AutoEvent::QuitPre,
-        name.clone(),
-        name,
-        false,
-        window.buffer_or_none(),
-        Some(window),
-    );
+    Fire::new(AutoEvent::QuitPre, window.buffer_or_none())
+        .named(name)
+        .win(window)
+        .run();
     // The buffer is read *through* `window`, and only after `win_valid`
     // has said `window` is still there — QuitPre may have closed it.
     if quit_was_cancelled(window.id(), || window.buffer()) {
@@ -116,7 +111,7 @@ pub(crate) fn before_quit_autocmds(window: Win, quit_all: bool, forceit: bool) -
 
     // ExitPre is only for a quit that would end the process.
     if quit_all || may_leave(forceit) && only_one_window() {
-        fire_autocmds(AutoEvent::ExitPre, false, Buf::current_or_none());
+        Fire::new(AutoEvent::ExitPre, Buf::current_or_none()).run();
         if quit_was_cancelled(window.id(), Buf::current) {
             return true;
         }

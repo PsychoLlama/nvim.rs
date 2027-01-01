@@ -28,6 +28,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::input::cmdatom::{CmdOrigin, atom_ins_opaque_end, atom_origin};
 use crate::mbyte::Codepoint;
 use crate::mcursor::{mc_ins_cascade_restart, mc_ins_replaying};
@@ -368,7 +369,7 @@ pub(crate) fn stop_insert(end_insert_pos: Option<InsertEnd>, esc: bool, nomove: 
 /// Answers whether any autocommand ran.
 pub(crate) fn ins_apply_autocmds(event: AutoEvent) -> bool {
     let origin = atom_origin();
-    let r = apply_autocmds(event, None, None, false, Buf::current_or_none());
+    let r = Fire::new(event, Buf::current_or_none()).run();
     ins_autocmd_done(event, &origin);
     r
 }

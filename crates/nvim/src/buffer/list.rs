@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::buffer_updates::reset_subscribers;
 use crate::cstr;
 use crate::window::SplitFlags;
@@ -78,13 +79,6 @@ pub(crate) const INIT_FMARK: FileMark = FileMark {
     },
     extra: None,
 };
-
-// ---------------------------------------------------------------------------
-// The neighbours, wrapped
-
-fn fire_buf_event(event: AutoEvent, buffer: Buf) -> bool {
-    fire_autocmds(event, false, Some(buffer))
-}
 
 // ---------------------------------------------------------------------------
 // Creating an entry
@@ -243,7 +237,7 @@ fn reuse_entry(buffer: Buf, lnum: LineNr, flags: c_int) -> Option<Buf> {
     if flags & BLN_LISTED != 0 && !buffer.b_p_bl() {
         buffer.set_b_p_bl(true);
         let bufref = BufRef::of(buffer);
-        if flags & BLN_DUMMY == 0 && fire_buf_event(AutoEvent::BufAdd, buffer) && !bufref.valid() {
+        if flags & BLN_DUMMY == 0 && fire(AutoEvent::BufAdd, buffer) && !bufref.valid() {
             return None;
         }
     }
@@ -363,10 +357,10 @@ impl Buf {
 /// unexpectedly losing that buffer.
 fn announce_new_buffer(buffer: Buf, flags: c_int) -> bool {
     let bufref = BufRef::of(buffer);
-    if fire_buf_event(AutoEvent::BufNew, buffer) && !bufref.valid() {
+    if fire(AutoEvent::BufNew, buffer) && !bufref.valid() {
         return false;
     }
-    if flags & BLN_LISTED != 0 && fire_buf_event(AutoEvent::BufAdd, buffer) && !bufref.valid() {
+    if flags & BLN_LISTED != 0 && fire(AutoEvent::BufAdd, buffer) && !bufref.valid() {
         return false;
     }
     // Autocommands may abort script processing.

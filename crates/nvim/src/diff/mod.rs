@@ -34,7 +34,7 @@
 
 pub(crate) mod state;
 use crate::ascii::ascii_iswhite;
-use crate::autocmd::{apply_autocmds, augroup_exists, block_autocmds, unblock_autocmds};
+use crate::autocmd::{augroup_exists, block_autocmds, unblock_autocmds};
 use crate::buffer::{buf_is_empty, buf_is_prompt, find_buf};
 use crate::bufwrite::{WriteName, WriteRequest};
 use crate::change::{change_warning, changed_lines};

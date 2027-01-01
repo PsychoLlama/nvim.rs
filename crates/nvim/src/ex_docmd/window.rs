@@ -8,8 +8,8 @@
 //! transpiled inside an `unsafe` block.
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::fire_autocmds;
 use crate::charset::{getdigits_at, getdigits_int_at};
 use crate::env::home_to_tilde;
 use crate::file_search::find_nth_file_in_path;
@@ -236,7 +236,7 @@ fn open_tabpage(excmd: &mut ExArg, old_curwin: Win) {
     }
     excmd.exedit_from(Some(old_curwin));
     let (ev, buf) = (AutoEvent::TabNewEntered, Buf::current_or_none());
-    fire_autocmds(ev, false, buf);
+    Fire::new(ev, buf).run();
 
     // The window left behind gets the new buffer as its alternate file.
     if Win::current_raw() != old_curwin.raw()

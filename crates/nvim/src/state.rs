@@ -11,21 +11,22 @@
 //! key) look like input to all of them.
 
 pub(crate) mod mode;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::cstr;
 use crate::keycodes::{SpecialKey, key_notation};
 use crate::memory::XString;
-use crate::types::{Key, SaveVEvent};
+use crate::types::Key;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 
-use crate::autocmd::{apply_autocmds, has_event};
+use crate::autocmd::has_event;
 use crate::debugger::state::DEBUG_MODE;
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::drawscreen::state::MUST_REDRAW;
 use crate::drawscreen::{setcursor, update_screen};
+use crate::eval::VEvent;
 use crate::eval::gc::MAY_GARBAGE_COLLECT;
-use crate::eval::{get_v_event, restore_v_event};
 use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
 use crate::ex_getln::Cc;
 use crate::ex_getln::cmdline_overstrike;
@@ -582,25 +583,18 @@ pub fn may_trigger_modechanged() {
 
     let pattern = modechanged_pattern(&old_mode, &curr_mode);
 
-    let mut save_v_event = SaveVEvent {
-        sve_did_save: false,
-    };
-    let v_event = get_v_event(&mut save_v_event);
+    let v_event = VEvent::open();
     let new_mode = letters(&curr_mode);
     let _ = v_event.edit().add_str_len(b"new_mode", Some(new_mode));
     let old_mode = letters(&old_mode);
     let _ = v_event.edit().add_str_len(b"old_mode", Some(old_mode));
-    v_event.edit().set_keys_readonly();
+    v_event.seal();
     let buf = Buf::current_or_none();
-    apply_autocmds(
-        AutoEvent::ModeChanged,
-        Some(XString::from_cstr(cstr::in_bytes(&pattern))),
-        None,
-        false,
-        buf,
-    );
+    Fire::new(AutoEvent::ModeChanged, buf)
+        .pattern(XString::from_cstr(cstr::in_bytes(&pattern)))
+        .run();
     LAST_MODE.set(curr_mode);
-    restore_v_event(v_event, &mut save_v_event);
+    drop(v_event);
 }
 
 /// Whether `SafeState` has been announced and not yet withdrawn.
@@ -634,7 +628,7 @@ pub fn may_trigger_safestate(safe: bool) {
     if is_safe {
         // SAFETY: the editor is initialized, so `CURBUF` is live.
         let buf = Buf::current_or_none();
-        apply_autocmds(AutoEvent::SafeState, None, None, false, buf);
+        Fire::new(AutoEvent::SafeState, buf).run();
     }
     WAS_SAFE.set(is_safe);
 }

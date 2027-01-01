@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::fire_autocmds;
+use crate::autocmd::Fire;
 use crate::grid::{DEFAULT_GRID_HANDLE, default_grid_ref};
 use crate::guard::Suppress;
 use crate::statusline::clear_click_defs;
@@ -203,7 +203,7 @@ pub extern "C" fn screen_resize(width: c_int, height: c_int) {
         if retry_count > 3 {
             break;
         }
-        fire_autocmds(AutoEvent::VimResized, false, Buf::current_or_none());
+        Fire::new(AutoEvent::VimResized, Buf::current_or_none()).run();
     }
     RESIZING_AUTOCMD.set(false);
 

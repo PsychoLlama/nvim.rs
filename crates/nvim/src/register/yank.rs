@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+use crate::autocmd::Fire;
 use crate::cstr;
 use crate::ex_docmd::cmdmod_has;
 use crate::formatted;
@@ -266,10 +267,7 @@ pub fn do_autocmd_textyankpost(op: &OpArg, reg: Reg) {
     }
     RECURSIVE.set(true);
 
-    let mut save_v_event = SaveVEvent {
-        sve_did_save: false,
-    };
-    let dict = get_v_event(&mut save_v_event);
+    let dict = VEvent::open();
 
     // `regcontents`: the register's lines, as a locked list.
     let (list, regtype) = reg.read(|reg| {
@@ -295,20 +293,14 @@ pub fn do_autocmd_textyankpost(op: &OpArg, reg: Reg) {
         .add_str(b"operator", Some(cstr::in_bytes(&operator)));
 
     let _ = dict.edit().add_bool(b"visual", flag(op.is_visual));
-    dict.edit().set_keys_readonly();
+    dict.seal();
 
     // The buffer must not change under the yank that is still in flight.
     let locked = Lock::text();
-    apply_autocmds(
-        AutoEvent::TextYankPost,
-        None,
-        None,
-        false,
-        Buf::current_or_none(),
-    );
+    Fire::new(AutoEvent::TextYankPost, Buf::current_or_none()).run();
     drop(locked);
 
-    restore_v_event(dict, &mut save_v_event);
+    drop(dict);
     RECURSIVE.set(false);
 }
 

@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::autocmd::apply_autocmds_win;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::memory::XString;
 use crate::winlayer::Buf;
@@ -26,8 +26,8 @@ use super::plan::Plan;
 use super::*;
 use crate::autocmd::{event_ignored, has_event};
 use crate::buffer::BufRef;
+use crate::eval::VEvent;
 use crate::eval::typval::{DictRef, ListRef, dict_extend, tv_dict_alloc, tv_list_alloc};
-use crate::eval::{get_v_event, restore_v_event};
 use crate::ex_getln::compute_cmdrow;
 use crate::global_cell::GlobalCell;
 use crate::option::option_was_set;
@@ -35,7 +35,7 @@ use crate::option::vars::{P_WINDOW, p_ch, p_window};
 use crate::options::OPT_WINDOW;
 use crate::optionstr::OptStringRef;
 use crate::os::libc::ptrdiff_t;
-use crate::types::{LineNr, OptInt, SaveVEvent, TypVal, VarNumber};
+use crate::types::{LineNr, OptInt, TypVal, VarNumber};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::window::state::SKIP_WIN_FIX_SCROLL;
 use crate::winfloat::win_reconfig_floats;
@@ -337,44 +337,34 @@ pub fn may_trigger_win_scrolled_resized() {
 
 /// Fire `WinResized` with `v:event.windows` set to the resized windows.
 fn fire_resized(resize: &mut Subject, windows_list: Option<ListRef>) {
-    let mut save = SaveVEvent::default();
-    let v_event = get_v_event(&mut save);
+    let v_event = VEvent::open();
     if v_event.edit().add_list(b"windows", windows_list).is_ok() {
         let buf = resize.buffer();
         let name = XString::from_cstr(resize.winid.as_c_str());
-        v_event.edit().set_keys_readonly();
-        apply_autocmds_win(
-            AutoEvent::WinResized,
-            Some(name.clone()),
-            Some(name),
-            false,
-            Some(buf),
-            Some(resize.window()),
-        );
+        v_event.seal();
+        Fire::new(AutoEvent::WinResized, buf)
+            .named(name)
+            .win(resize.window())
+            .run();
     }
-    restore_v_event(v_event, &mut save);
+    drop(v_event);
 }
 
 /// Fire `WinScrolled` with `v:event` holding the per-window deltas.
 fn fire_scrolled(scroll: &mut Subject, scroll_dict: Option<DictRef>) {
-    let mut save = SaveVEvent::default();
-    let v_event = get_v_event(&mut save);
+    let v_event = VEvent::open();
     if let Some(from) = scroll_dict.as_ref() {
         dict_extend(&v_event, from, b'm');
     }
-    v_event.edit().set_keys_readonly();
+    v_event.seal();
     drop(scroll_dict);
     let buf = scroll.buffer();
     let name = XString::from_cstr(scroll.winid.as_c_str());
-    apply_autocmds_win(
-        AutoEvent::WinScrolled,
-        Some(name.clone()),
-        Some(name),
-        false,
-        Some(buf),
-        Some(scroll.window()),
-    );
-    restore_v_event(v_event, &mut save);
+    Fire::new(AutoEvent::WinScrolled, buf)
+        .named(name)
+        .win(scroll.window())
+        .run();
+    drop(v_event);
 }
 
 // ---------------------------------------------------------------------------

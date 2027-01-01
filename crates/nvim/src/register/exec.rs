@@ -14,6 +14,7 @@
 //! the read buffer rather than the typeahead one.
 
 #![forbid(unsafe_code)]
+use crate::autocmd::Fire;
 use crate::keycodes::{SpecialKey, key_escape};
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
@@ -68,24 +69,15 @@ fn stuff_yank(regname: RegName, p: XString) -> Result<(), Failed> {
 /// `contents` is what was recorded, with its `K_SPECIAL` escaping already
 /// undone. Runs arbitrary autocommands.
 fn fire_recording_leave(regname: RegName, contents: &XString) {
-    let mut save_v_event = SaveVEvent {
-        sve_did_save: false,
-    };
-    let dict = get_v_event(&mut save_v_event);
+    let dict = VEvent::open();
     let _ = dict
         .edit()
         .add_str(b"regcontents", Some(contents.as_cstr()));
     let name = [regname.byte(), 0];
     let _ = dict.edit().add_str(b"regname", Some(cstr::in_bytes(&name)));
-    dict.edit().set_keys_readonly();
-    apply_autocmds(
-        AutoEvent::RecordingLeave,
-        None,
-        None,
-        false,
-        Buf::current_or_none(),
-    );
-    restore_v_event(dict, &mut save_v_event);
+    dict.seal();
+    Fire::new(AutoEvent::RecordingLeave, Buf::current_or_none()).run();
+    drop(dict);
 }
 
 /// `q`: start recording into the register key `c` names, or stop and store
@@ -107,13 +99,7 @@ pub fn do_record(c: Key) -> Result<(), Failed> {
         };
         REG_RECORDING.set(c);
         REGNAME.set(c);
-        apply_autocmds(
-            AutoEvent::RecordingEnter,
-            None,
-            None,
-            false,
-            Buf::current_or_none(),
-        );
+        Fire::new(AutoEvent::RecordingEnter, Buf::current_or_none()).run();
         // After the autocommand, so a highlight it sets (ModeMsg) shows.
         showmode();
         return Ok(());

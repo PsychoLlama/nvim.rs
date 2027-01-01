@@ -22,6 +22,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::message_fmt::emsg_text;
 use crate::narrow::as_index;
@@ -33,7 +34,7 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
 use i18n::tr;
 
-use crate::autocmd::{aucmd_defer_modified, do_filetype_autocmd, fire_autocmds_for};
+use crate::autocmd::{aucmd_defer_modified, do_filetype_autocmd};
 use crate::drawscreen::{UPD_NOT_VALID, comp_col, redraw_all_later};
 use crate::eval::vars::{
     reset_v_option_vars, set_vim_var_string, set_vim_var_tv, with_vim_var_str,
@@ -183,7 +184,7 @@ pub(crate) fn apply_optionset_autocmd_now(
     }
 
     let name = XString::from_cstr(get_option(opt_idx).fullname);
-    fire_autocmds_for(AutoEvent::OptionSet, Some(name), None, false, None, None);
+    Fire::new(AutoEvent::OptionSet, None).pattern(name).run();
     reset_v_option_vars();
 }
 

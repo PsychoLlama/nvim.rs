@@ -10,11 +10,10 @@
 
 pub mod buffered;
 pub(crate) mod state;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::AUTOCMD_BUSY;
-use crate::autocmd::{
-    apply_autocmds_exarg, augroup_exists_of, do_doautocmd, fire_autocmds, fire_autocmds_for,
-};
+use crate::autocmd::{augroup_exists_of, do_doautocmd};
 use crate::buffer::state::SWAP_EXISTS_ACTION;
 use crate::buffer::{
     BufFlags, buf_contents_changed, buf_is_dontwrite, buf_is_empty, buf_is_nofilename,
@@ -177,9 +176,9 @@ pub enum Loaded {
 }
 
 /// One of the buffer-lifecycle autocommands this file fires about the current
-/// buffer: `apply_autocmds(event, NULL, NULL, false, CURBUF)`.
+/// buffer, under its own name.
 fn autocmd_for_curbuf(event: AutoEvent) {
-    fire_autocmds(event, false, Buf::current_or_none());
+    Fire::new(event, Buf::current_or_none()).run();
 }
 static E_AUCHANGEDBUF: &CStr = c"E812: Autocommands changed buffer or buffer name";
 /// The top bit of every byte of a word: a word ANDed with it is zero when

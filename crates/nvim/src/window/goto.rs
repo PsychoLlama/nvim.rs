@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::buffer::BCO_ENTER;
 use crate::buffer::BCO_NOHELP;
 use crate::memory::{ThinCString, XString};

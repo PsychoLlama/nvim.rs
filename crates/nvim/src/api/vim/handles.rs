@@ -11,6 +11,7 @@ use super::*;
 use crate::api::private::helpers::{
     api_try, find_buffer_by_handle, find_tab_by_handle, find_window_by_handle,
 };
+use crate::autocmd::Fire;
 use crate::buffer::BCO_ENTER;
 use crate::buffer::BCO_NOHELP;
 use crate::buffer::BLN_LISTED;
@@ -123,12 +124,12 @@ fn create_buf(listed: Boolean, scratch: Boolean) -> BufferHandle {
     unblock_autocmds();
     let bufref = BufRef::of_opt(Some(b));
     let event = AutoEvent::BufNew;
-    let wiped = apply_autocmds(event, None, None, false, buf) && !bufref.valid();
+    let wiped = Fire::new(event, buf).run() && !bufref.valid();
     if wiped {
         return Handle::NONE;
     }
     let event = AutoEvent::BufAdd;
-    let wiped = listed && apply_autocmds(event, None, None, false, buf) && !bufref.valid();
+    let wiped = listed && Fire::new(event, buf).run() && !bufref.valid();
     if wiped {
         return Handle::NONE;
     }

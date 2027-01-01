@@ -387,12 +387,6 @@ crate::flag_set! {
     const RO_SBX = 4;
 }
 pub type ExprType = ::core::ffi::c_uint;
-#[derive(Default, Debug)]
-pub struct SaveVEvent {
-    /// A surrounding autocommand's `v:event` was set aside, on the stack
-    /// `get_v_event` keeps for the garbage collector.
-    pub sve_did_save: bool,
-}
 /// A `timer_start()` timer, as the timer table owns it.
 #[derive(Debug)]
 pub struct Timer {
@@ -416,7 +410,3 @@ pub type VarFlavour = ::core::ffi::c_uint;
 pub const VAR_FLAVOUR_DEFAULT: VarFlavour = 1;
 pub const VAR_FLAVOUR_SESSION: VarFlavour = 2;
 pub const VAR_FLAVOUR_SHADA: VarFlavour = 4;
-/// A zeroed `SaveVEvent`, which `get_v_event` fills in.
-pub(crate) const SAVE_V_EVENT_INIT: SaveVEvent = SaveVEvent {
-    sve_did_save: false,
-};

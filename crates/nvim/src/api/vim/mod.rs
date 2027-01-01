@@ -14,9 +14,7 @@ use crate::api::private::helpers::{
     find_window_by_handle, get_default_stl_hl, parse_hl_msg, set_mark, string_to_array,
 };
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{
-    apply_autocmds, block_autocmds, may_trigger_vim_suspend_resume, unblock_autocmds,
-};
+use crate::autocmd::{block_autocmds, may_trigger_vim_suspend_resume, unblock_autocmds};
 use crate::buffer::{buf_close_terminal, buflist_new, buflist_nr2name, do_buffer};
 use crate::channel::{
     ChannelRef, alloc_channel, channel_all_info, channel_decref, channel_info, channel_send,

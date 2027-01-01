@@ -39,8 +39,8 @@ pub use self::buffer::{
 };
 pub use self::cmdidx::CmdIdx;
 pub use self::eval::{
-    ExprType, NotAVimVar, SaveVEvent, Timer, VAR_FLAVOUR_DEFAULT, VAR_FLAVOUR_SESSION,
-    VAR_FLAVOUR_SHADA, VarFlavour, VimVarFlags, Vv,
+    ExprType, NotAVimVar, Timer, VAR_FLAVOUR_DEFAULT, VAR_FLAVOUR_SESSION, VAR_FLAVOUR_SHADA,
+    VarFlavour, VimVarFlags, Vv,
 };
 pub use self::ex_cmds::{
     CmdAddr, CmdFilter, CmdLine, CmdMod, CmdModFlags, CmdParseInfo, CmdParseMagic, EcmdCmd, ExArg,

@@ -12,7 +12,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::fire_autocmds;
+use crate::autocmd::Fire;
 use crate::cstr;
 use crate::ex_docmd::cmdmod_has;
 use crate::mbyte::Codepoint;
@@ -798,7 +798,7 @@ fn search_leg(
     }
 
     if wrapped {
-        fire_autocmds(AutoEvent::SearchWrapped, false, None);
+        Fire::new(AutoEvent::SearchWrapped, None).run();
     }
 
     let mut hit = Hit::Match;

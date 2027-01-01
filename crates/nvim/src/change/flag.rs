@@ -10,7 +10,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::autocmd::{aucmd_defer_modified, fire_autocmds};
+use crate::autocmd::Fire;
+use crate::autocmd::aucmd_defer_modified;
 use core::ffi::{CStr, c_int};
 
 use super::*;
@@ -41,7 +42,7 @@ pub fn change_warning(buffer: Buf, col: c_int) {
     }
     let bufref = BufRef::of(buffer);
     buffer.set_b_ro_locked(buffer.b_ro_locked() + 1);
-    fire_autocmds(AutoEvent::FileChangedRO, false, Some(buffer));
+    Fire::new(AutoEvent::FileChangedRO, buffer).run();
     let Some(buffer) = bufref.get() else {
         return;
     };

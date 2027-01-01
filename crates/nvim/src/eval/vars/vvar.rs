@@ -34,7 +34,7 @@ use crate::eval::collect::set_ref_in_item_dict;
 use crate::eval::typval::DictTab;
 use crate::eval::typval::NumBuf;
 use crate::eval::typval::tv_dict_free_contents;
-use crate::types::{Key, SaveVEvent};
+use crate::types::Key;
 
 /// The `v:` dictionary, built on first use.
 pub(crate) fn vimvar_dict() -> DictRef {
@@ -710,32 +710,69 @@ pub fn vim_var_bytes(idx: Vv) -> Vec<u8> {
     with_vim_var_str(idx, |s| s.to_bytes().to_vec())
 }
 
-/// Reserve `v:event` for the duration of one autocommand, saving whatever
-/// a surrounding one had put there into `sve`.
+/// `v:event` for the duration of one autocommand.
 ///
-/// Answers a reference of the caller's own to `v:event`, which goes back to
-/// [`restore_v_event`] with the same `sve`.
-pub(crate) fn get_v_event(sve: &mut SaveVEvent) -> DictRef {
-    let v_event = get_vim_var_dict_handle(Vv::Event).expect("v:event is always a Dict");
-    let mut edit = v_event.edit();
-    let did_save = !edit.is_empty();
-    sve.sve_did_save = did_save;
-    if did_save {
-        // A plain move: the table owns its slots, so what the surrounding
-        // autocommand put in `v:event` travels intact into a dictionary of
-        // its own, and `v:event` starts the inner one empty.
-        // `restore_v_event` moves it back. The garbage collector marks the
-        // saved ones: a collection in the nested autocommand must not free
-        // what the outer one still has (vim 9.2.1383).
-        let table = mem::replace(&mut edit.dv_hashtab, DictTab::init());
-        drop(edit);
-        let saved = tv_dict_alloc();
-        saved.edit().dv_hashtab = table;
-        SAVED_V_EVENTS.with_mut(|stack| stack.push(saved));
-    } else {
-        drop(edit);
+/// Opening it sets aside whatever a surrounding autocommand put there, and
+/// dropping it puts that back. It is the `v:event` dictionary itself, to be
+/// filled in and then [sealed](Self::seal).
+#[derive(Debug)]
+pub(crate) struct VEvent {
+    dict: DictRef,
+    /// Whether the surrounding contents wait in [`SAVED_V_EVENTS`].
+    nested: bool,
+}
+
+impl VEvent {
+    /// Empty `v:event`, keeping what it holds.
+    pub(crate) fn open() -> Self {
+        let dict = get_vim_var_dict_handle(Vv::Event).expect("v:event is always a Dict");
+        let mut edit = dict.edit();
+        let nested = !edit.is_empty();
+        if nested {
+            // A plain move: the table owns its slots, so what the surrounding
+            // autocommand put in `v:event` travels intact into a dictionary of
+            // its own, and `v:event` starts the inner one empty. The drop
+            // moves it back. The garbage collector marks the saved ones: a
+            // collection in the nested autocommand must not free what the
+            // outer one still has (vim 9.2.1383).
+            let table = mem::replace(&mut edit.dv_hashtab, DictTab::init());
+            drop(edit);
+            let saved = tv_dict_alloc();
+            saved.edit().dv_hashtab = table;
+            SAVED_V_EVENTS.with_mut(|stack| stack.push(saved));
+        } else {
+            drop(edit);
+        }
+        VEvent { dict, nested }
     }
-    v_event
+
+    /// Make the keys there are now read-only to the autocommand.
+    pub(crate) fn seal(&self) {
+        self.dict.edit().set_keys_readonly();
+    }
+}
+
+impl ::core::ops::Deref for VEvent {
+    type Target = DictRef;
+
+    fn deref(&self) -> &DictRef {
+        &self.dict
+    }
+}
+
+impl Drop for VEvent {
+    fn drop(&mut self) {
+        // This leaves `v:event` with a fresh empty table, which is all there
+        // is to do when nothing was set aside.
+        tv_dict_free_contents(&self.dict);
+        if self.nested {
+            // The move back, from the latest saved table.
+            let saved = SAVED_V_EVENTS
+                .with_mut(Vec::pop)
+                .expect("a nested v:event has the outer one saved");
+            self.dict.edit().dv_hashtab = mem::take(&mut saved.edit().dv_hashtab);
+        }
+    }
 }
 
 /// The `v:event` contents set aside for nested autocommands, latest last.
@@ -749,21 +786,4 @@ pub(crate) fn set_ref_in_saved_v_event(copy_id: CopyId) -> bool {
     saved
         .iter()
         .any(|dict| set_ref_in_item_dict(dict, copy_id, None, None))
-}
-
-/// Put back what `get_v_event` saved.
-///
-/// `v_event` and `sve` are the pair [`get_v_event`] produced.
-pub(crate) fn restore_v_event(v_event: DictRef, sve: &mut SaveVEvent) {
-    tv_dict_free_contents(&v_event);
-    // `tv_dict_free_contents` already left `v:event` with a fresh empty
-    // table, so the not-saved case has nothing left to do.
-    if sve.sve_did_save {
-        // The move back, from the latest saved table.
-        let saved = SAVED_V_EVENTS
-            .with_mut(Vec::pop)
-            .expect("restore_v_event pairs with a saving get_v_event");
-        v_event.edit().dv_hashtab = mem::take(&mut saved.edit().dv_hashtab);
-        sve.sve_did_save = false;
-    }
 }

@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::narrow::number_as_int;
 use crate::types::CmdIdx;
 use crate::winlayer::TabId;

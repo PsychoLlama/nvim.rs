@@ -18,8 +18,8 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::fire_autocmds;
 use crate::eval::typval::DI_FLAGS_FIX;
 use crate::eval::typval::DI_FLAGS_RO;
 use crate::types::Handle;
@@ -211,9 +211,7 @@ pub fn set_buflisted(on: bool) {
     } else {
         AutoEvent::BufDelete
     };
-    let __hoisted_0 = Buf::current_or_none();
-
-    fire_autocmds(event, false, __hoisted_0);
+    Fire::new(event, Buf::current_or_none()).run();
 }
 
 pub fn buf_is_empty(buffer: Buf) -> bool {

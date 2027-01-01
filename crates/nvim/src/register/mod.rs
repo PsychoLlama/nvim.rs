@@ -27,7 +27,7 @@
 use crate::ascii::{CAR, ESC, NL, TAB};
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{apply_autocmds, has_event};
+use crate::autocmd::has_event;
 use crate::buffer::{buf_is_empty, buflist_findpat, buflist_name_nr, find_buf};
 use crate::buffer_updates::buf_updates_send_changes;
 use crate::change::{changed_bytes, changed_lines, del_chars};
@@ -37,7 +37,7 @@ use crate::cursor::{coladvance_force, gchar_cursor, get_cursor_line_len, getvisc
 use crate::drawscreen::state::MUST_REDRAW;
 use crate::drawscreen::{showmode, update_screen};
 use crate::eval::typval::{list_set_lock, tv_list_alloc};
-use crate::eval::{eval_to_string, get_v_event, restore_v_event};
+use crate::eval::{VEvent, eval_to_string};
 use crate::ex_cmds2::check_fname;
 use crate::ex_docmd::state::{LAST_CMDLINE, NEW_LAST_CMDLINE};
 use crate::ex_getln::cmdline_paste_str;
@@ -89,7 +89,7 @@ use crate::strings::escaped_with;
 use crate::terminal::terminal_paste;
 use crate::types::{
     ApiString, BOOL_VAR_FALSE, BOOL_VAR_TRUE, CmdModFlags, ColNr, Direction, ExArg, LineNr, Pos,
-    SaveVEvent, VarLock,
+    VarLock,
 };
 use crate::ui::state::{COLUMNS, UI_MESSAGES};
 use crate::ui::ui_has;

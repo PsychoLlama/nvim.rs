@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::buffer::Closing;
 use crate::syntax::reset_synblock;
 use crate::types::CmdIdx;

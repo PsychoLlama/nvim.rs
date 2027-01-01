@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::buffer::{BufFlags, buf_is_nofilename};
 use crate::ex_docmd::cmdmod_has;
@@ -126,14 +127,10 @@ fn apply_pre(
     if overwriting && buf_is_nofilename(Buf::current_or_none()) {
         return true;
     }
-    apply_autocmds_exarg(
-        event,
-        Some(sfname.clone()),
-        Some(sfname.clone()),
-        false,
-        Buf::current_or_none(),
-        excmd,
-    );
+    Fire::new(event, Buf::current_or_none())
+        .named(sfname.clone())
+        .excmd(excmd)
+        .run();
     false
 }
 
@@ -176,14 +173,11 @@ impl Buf {
         // One firing of a `*WriteCmd`-family event against the short name.
         // `with_io` names the file as `<afile>` too.
         let fire = |event, with_io: bool, excmd| {
-            apply_autocmds_exarg(
-                event,
-                with_io.then(|| sfname.clone()),
-                Some(sfname.clone()),
-                false,
-                Buf::current_or_none(),
-                excmd,
-            )
+            Fire::new(event, Buf::current_or_none())
+                .pattern(with_io.then(|| sfname.clone()))
+                .afile(sfname.clone())
+                .excmd(excmd)
+                .run()
         };
 
         // Did a "Cmd" autocommand write the file itself?
@@ -360,14 +354,11 @@ impl Buf {
         };
         // As for FilterWritePre, the filter's file is not the <afile>.
         let afile = (!mode.req.filtering).then(|| XString::from_cstr(fname));
-        apply_autocmds_exarg(
-            event,
-            afile,
-            Some(XString::from_cstr(fname)),
-            false,
-            Buf::current_or_none(),
-            excmd,
-        );
+        Fire::new(event, Buf::current_or_none())
+            .pattern(afile)
+            .afile(XString::from_cstr(fname))
+            .excmd(excmd)
+            .run();
 
         // Restore curwin/curbuf and a few other things.
         switch.restore();

@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::fire_autocmds;
+use crate::autocmd::Fire;
 use crate::drawscreen::{conceal_cursor_line, redraw_win_line};
 use crate::formatted;
 use crate::guard::{Allow, Lock};
@@ -182,21 +182,20 @@ pub(crate) fn trigger_complete_changed_event(cur: c_int) {
     } else {
         ins_compl_dict_alloc(curr_match().expect("a selected item is the current match"))
     };
-    let mut save_v_event = SAVE_V_EVENT_INIT;
-    let v_event = get_v_event(&mut save_v_event);
+    let v_event = VEvent::open();
     let buffer = Buf::current();
     let _ = v_event.edit().add_dict(b"completed_item", Some(item_held));
     pum_set_event_info(&mut v_event.edit());
-    v_event.edit().set_keys_readonly();
+    v_event.seal();
 
     COMPLETE_CHANGED_BUSY.set(true);
     let locked = Lock::text();
 
-    fire_autocmds(AutoEvent::CompleteChanged, false, Some(buffer));
+    Fire::new(AutoEvent::CompleteChanged, buffer).run();
     drop(locked);
     COMPLETE_CHANGED_BUSY.set(false);
 
-    restore_v_event(v_event, &mut save_v_event);
+    drop(v_event);
 }
 
 /// C's `"match %d of %d"` / `"match %d"`, the line `showmode` shows under

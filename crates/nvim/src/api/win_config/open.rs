@@ -10,7 +10,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::apply_autocmds_win;
+use crate::autocmd::Fire;
 use crate::buffer::BufRef;
 use crate::guard::Suppress;
 use crate::types::WinSplit;
@@ -205,14 +205,9 @@ impl Opening {
     fn announce(&mut self, window: Win, window_id: WinId) {
         let (switch, entered) = CtxSwitch::to_win(window, self.tabpage, CtxSwitchFlags::NO_DISPLAY);
         debug_assert!(entered, "the window was switched to");
-        let switched = apply_autocmds_win(
-            AutoEvent::WinNew,
-            None,
-            None,
-            false,
-            Buf::current_or_none(),
-            Some(window),
-        );
+        let switched = Fire::new(AutoEvent::WinNew, Buf::current_or_none())
+            .win(window)
+            .run();
         if switched {
             self.tabpage = win_find_tabpage(window_id);
         }

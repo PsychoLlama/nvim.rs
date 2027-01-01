@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 use crate::arglist::ArgListId;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::env::appname_is_valid;
 use crate::eval::vars::vim_var_bytes;
@@ -26,7 +27,7 @@ use uv::{UV_NAMED_PIPE, UV_TCP, uv_guess_handle};
 
 use crate::api::ui::remote_ui_wait_for_attach;
 use crate::arglist::alist_count;
-use crate::autocmd::{autocmd_init, fire_autocmds};
+use crate::autocmd::autocmd_init;
 use crate::buffer::do_autochdir;
 use crate::channel::defs::CallbackReader;
 use crate::channel::{channel_from_stdio, channel_init, channel_teardown};
@@ -491,7 +492,7 @@ fn open_buffers(params: &mut MainParams) {
             .cursor()
             .set_lnum(Buf::current().line_count());
     }
-    fire_autocmds(AutoEvent::BufEnter, false, Buf::current_or_none());
+    Fire::new(AutoEvent::BufEnter, Buf::current_or_none()).run();
     time_msg_at(c"BufEnter autocommands");
     setpcmark();
 
@@ -527,7 +528,7 @@ fn enter_editor(use_remote_ui: bool) {
     do_autochdir();
 
     set_vim_var_nr(Vv::VimDidEnter, 1 as VarNumber);
-    fire_autocmds(AutoEvent::VimEnter, false, Buf::current_or_none());
+    Fire::new(AutoEvent::VimEnter, Buf::current_or_none()).run();
     time_msg_at(c"VimEnter autocommands");
     if use_remote_ui {
         do_autocmd_uienter_all();

@@ -13,9 +13,10 @@
 
 #![forbid(unsafe_code)]
 
+use super::check_secure;
 use super::say;
-use super::{buf_autocmd, check_secure};
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::ex_docmd::cmdmod_filters_out;
 use crate::extmark::EXTMARK_NOOP;
 use crate::mark::LineShift;
@@ -187,7 +188,7 @@ pub fn do_bang(addr_count: c_int, args: &mut ExArg, forceit: bool, do_in: bool, 
     } else {
         // The autocommand runs with the current buffer.
         do_filter(line1, line2, args, cmd, do_in, do_out);
-        buf_autocmd(AutoEvent::ShellFilterPost, Buf::current());
+        fire(AutoEvent::ShellFilterPost, Buf::current());
     }
 }
 
@@ -621,7 +622,7 @@ pub(crate) fn do_shell(cmd: &CStr, flags: ShellOpts) {
     // Put the cursor back where it was: the shell wrote over the screen.
     MSG_ROW.set(ROWS.get() - 1);
     MSG_COL.set(0);
-    buf_autocmd(AutoEvent::ShellCmdPost, Buf::current());
+    fire(AutoEvent::ShellCmdPost, Buf::current());
 }
 
 /// Which shell 'shell' names, as far as building a command line goes.

@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::types::{Buffer, ColNr, Failed, Pos};
 use std::fs::File;
 
@@ -51,7 +52,11 @@ fn read_autocmd(
     } else {
         (None, Buf::current_or_none())
     };
-    apply_autocmds_exarg(event, iofile, sfname, false, buf, excmd)
+    Fire::new(event, buf)
+        .pattern(iofile)
+        .afile(sfname)
+        .excmd(excmd)
+        .run()
 }
 
 /// The file, open and ready to read.
@@ -307,14 +312,11 @@ fn run_read_cmd(
         {
             let ft = Buf::current().read().b_p_ft.get();
             let fname = Buf::current().read().name.shown().map(XString::from_cstr);
-            fire_autocmds_for(
-                AutoEvent::FileType,
-                Some(ft),
-                fname,
-                true,
-                Buf::current_or_none(),
-                None,
-            );
+            Fire::new(AutoEvent::FileType, Buf::current_or_none())
+                .pattern(ft)
+                .afile(fname)
+                .force(true)
+                .run();
             if aborting() {
                 return Some(Err(Failed.into()));
             }
@@ -481,14 +483,10 @@ fn cannot_open(
     if let Some(command) = excmd.as_deref_mut() {
         set_forced_fenc(command);
     }
-    apply_autocmds_exarg(
-        AutoEvent::BufNewFile,
-        sfname.map(XString::from_cstr),
-        sfname.map(XString::from_cstr),
-        false,
-        Buf::current_or_none(),
-        excmd,
-    );
+    Fire::new(AutoEvent::BufNewFile, Buf::current_or_none())
+        .named(sfname.map(XString::from_cstr))
+        .excmd(excmd)
+        .run();
     // Remember the current fileformat.
     save_file_ff(Buf::current());
 

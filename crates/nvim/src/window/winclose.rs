@@ -11,8 +11,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::autocmd::apply_autocmds_win;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::buffer::Closing as BufClosing;
 use crate::types::CmdIdx;
 use core::ffi::c_int;
@@ -513,14 +514,10 @@ fn fire_winclosed(win: Win) {
     let winid = number_name(win.handle().get());
     let name = Some(XString::from_cstr(&winid));
     let buffer = win.buffer_or_none();
-    apply_autocmds_win(
-        AutoEvent::WinClosed,
-        name.clone(),
-        name,
-        false,
-        buffer,
-        Some(win),
-    );
+    Fire::new(AutoEvent::WinClosed, buffer)
+        .named(name)
+        .win(win)
+        .run();
     RECURSIVE.set(false);
 }
 

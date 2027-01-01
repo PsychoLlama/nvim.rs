@@ -14,6 +14,7 @@
 
 use super::{Ecmd, EcmdArgs};
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::buffer::BCO_ENTER;
 use crate::buffer::BLN_CURBUF;
 use crate::buffer::BLN_LISTED;
@@ -34,7 +35,6 @@ use crate::buffer::{
     BufRef, buflist_altfpos, buflist_findfmark_pos, buflist_new, close_buffer, find_buf,
     get_winopts,
 };
-use crate::ex_cmds::buf_autocmd;
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_eval::aborting;
 use crate::fileio::{buf_check_timestamp, set_file_options, set_forced_fenc};
@@ -204,7 +204,7 @@ fn leave_for_buffer(
     let new_name: Option<CString> = buffer.read().name.shown().map(CStr::to_owned);
     let save_au_new_curbuf = AU_NEW_CURBUF.get();
     AU_NEW_CURBUF.set(BufRef::of(buffer).record());
-    buf_autocmd(AutoEvent::BufLeave, Buf::current());
+    fire(AutoEvent::BufLeave, Buf::current());
 
     if !au_new_curbuf_valid() {
         // New buffer has been deleted.

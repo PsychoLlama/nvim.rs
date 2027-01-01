@@ -18,6 +18,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{augroup_exists_of, do_doautocmd};
 use crate::memline::{MlFlags, ml_open};
@@ -217,7 +218,7 @@ fn read_buffer(
         } else if retval.is_ok() {
             unchanged(buf, false, true);
         }
-        fire_autocmds_retval(AutoEvent::StdinReadPost, Buf::current(), &mut retval);
+        Fire::new(AutoEvent::StdinReadPost, Buf::current()).run_into(&mut retval);
     }
     retval
 }
@@ -407,7 +408,7 @@ pub fn open_buffer(
         win.set_w_topline(LineNr::ONE);
         win.set_w_topfill(0);
     }
-    fire_autocmds_retval(AutoEvent::BufEnter, Buf::current(), &mut retval);
+    Fire::new(AutoEvent::BufEnter, Buf::current()).run_into(&mut retval);
     retval?;
 
     // The autocommands may have changed the current buffer.  Apply the
@@ -421,7 +422,7 @@ pub fn open_buffer(
         Buf::current().edit().b_flags -= BufFlags::CHECK_RO | BufFlags::NEVERLOADED;
 
         if !flags.has(ReadFlags::NOWINENTER) {
-            fire_autocmds_retval(AutoEvent::BufWinEnter, Buf::current(), &mut retval);
+            Fire::new(AutoEvent::BufWinEnter, Buf::current()).run_into(&mut retval);
         }
     });
     retval

@@ -9,7 +9,7 @@
 // Unsafe perimeter: the `os/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::autocmd::apply_autocmds;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::eval::vars::set_vim_var_nr;
 use crate::ex_cmds2::autowrite_all;
@@ -194,13 +194,11 @@ fn handle_signal(signum: c_int) {
         // signal_name yields.
         libc::SIGUSR1 | libc::SIGWINCH => {
             let arg = Buf::current().read().name.shown().map(XString::from_cstr);
-            apply_autocmds(
-                AutoEvent::Signal,
-                Some(XString::from_cstr(signal_name(signum))),
-                arg,
-                true,
-                Buf::current_or_none(),
-            );
+            Fire::new(AutoEvent::Signal, Buf::current_or_none())
+                .pattern(XString::from_cstr(signal_name(signum)))
+                .afile(arg)
+                .force(true)
+                .run();
         }
         _ => {
             logmsg!(LOGLVL_ERR, c"on_signal", 254, "invalid signal: {}", signum);

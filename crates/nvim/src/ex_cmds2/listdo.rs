@@ -23,8 +23,9 @@
 
 use super::{buffers, check_changed};
 use crate::arglist::{do_argfile, editing_arg_idx, wargcount};
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{au_event_disable, au_event_restore, fire_autocmds_for};
+use crate::autocmd::{au_event_disable, au_event_restore};
 use crate::buffer::BufTarget;
 use crate::buffer::{BufFlags, buf_hide, goto_buffer};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
@@ -353,7 +354,7 @@ fn listdo_walk(excmd: &mut ExArg, list: ListDo) {
 /// Put the Syntax event back and fire it for the buffers that were opened
 /// while it was suppressed.
 ///
-/// `apply_autocmds` can do anything to the buffer list, so the walk starts
+/// an autocommand can do anything to the buffer list, so the walk starts
 /// over whenever it has run.
 fn restore_syntax_events(save_ei: Option<XString>) {
     au_event_restore(save_ei);
@@ -370,10 +371,18 @@ fn restore_syntax_events(save_ei: Option<XString>) {
             );
             if buf.raw() == Buf::current_raw() {
                 let current = Buf::current_or_none();
-                fire_autocmds_for(AutoEvent::Syntax, syn, name, true, current, None);
+                Fire::new(AutoEvent::Syntax, current)
+                    .pattern(syn)
+                    .afile(name)
+                    .force(true)
+                    .run();
             } else {
                 let entered = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
-                fire_autocmds_for(AutoEvent::Syntax, syn, name, true, Some(buf), None);
+                Fire::new(AutoEvent::Syntax, buf)
+                    .pattern(syn)
+                    .afile(name)
+                    .force(true)
+                    .run();
                 drop(entered);
             }
             // Start over, in case autocommands messed things up.

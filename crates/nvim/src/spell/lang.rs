@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::cstr;
 use crate::mbyte::Codepoint;
@@ -38,7 +39,6 @@ use crate::smsg;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 
-use crate::autocmd::fire_autocmds_for;
 use crate::buffer::BufRef;
 use crate::charset::vim_is_fname_char;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_later};
@@ -136,14 +136,10 @@ fn spell_load_lang(lang: &[u8]) {
                 let buffer = Buf::current();
                 let event = AutoEvent::SpellFileMissing;
                 let arg = buffer.read().name.shown().map(XString::from_cstr);
-                fire_autocmds_for(
-                    event,
-                    Some(XString::from_bytes(cstr::until_nul(lang))),
-                    arg,
-                    false,
-                    Some(buffer),
-                    None,
-                )
+                Fire::new(event, buffer)
+                    .pattern(XString::from_bytes(cstr::until_nul(lang)))
+                    .afile(arg)
+                    .run()
             } {
                 continue;
             }

@@ -40,8 +40,8 @@ mod session;
 mod view;
 
 use crate::ascii::PATHSEPSTR;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::fire_autocmds;
 use crate::buffer::{buf_is_help, buf_is_nofilename, buf_is_terminal};
 use crate::env::home_to_tilde;
 use crate::eval::vars::set_vim_var_string;
@@ -423,7 +423,7 @@ pub(crate) fn ex_mkrc(excmd: &mut ExArg) {
     if let Ok(file) = create_exfile(fname, excmd.forceit) {
         let mut out = SessionFile::new(file);
         if cmdidx == CmdIdx::mksession {
-            fire_autocmds(AutoEvent::SessionWritePre, false, Buf::current_or_none());
+            Fire::new(AutoEvent::SessionWritePre, Buf::current_or_none()).run();
         }
         let written = write_rc(&mut out, excmd, fname, view_session, using_vdir);
         // The close answers a write error the buffering hid, and must run
@@ -439,7 +439,7 @@ pub(crate) fn ex_mkrc(excmd: &mut ExArg) {
         }
     }
     if cmdidx == CmdIdx::mksession {
-        fire_autocmds(AutoEvent::SessionWritePost, false, Buf::current_or_none());
+        Fire::new(AutoEvent::SessionWritePost, Buf::current_or_none()).run();
     }
 }
 

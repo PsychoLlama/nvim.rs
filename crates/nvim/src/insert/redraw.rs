@@ -17,6 +17,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{encode_char, head_off};
 use crate::winlayer::{Buf, Win};
@@ -79,7 +80,7 @@ pub(crate) fn ins_redraw(ready: bool) {
         // Save and restore curwin/curbuf, in case the autocommand changes
         // them.
         let switch = CtxSwitch::to_buf(Buf::current(), CtxSwitchFlags::NONE);
-        apply_autocmds(event, None, None, false, Buf::current_or_none());
+        Fire::new(event, Buf::current_or_none()).run();
         switch.restore();
 
         // The tick is the buffer's the insert is in, which the autocommand

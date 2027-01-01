@@ -12,7 +12,7 @@
 //!
 //! The stages below are upstream's, in upstream's order, and the order is the
 //! contract: every one of them can run Vimscript, so hoisting a read past an
-//! `apply_autocmds` or past a `CURBUF`/`curwin` assignment changes behaviour
+//! `Fire::run` or past a `CURBUF`/`curwin` assignment changes behaviour
 //! even where it looks pure.
 //!
 //! Original: `src/nvim/ex_cmds.c`, Vim/Neovim, Vim license.
@@ -25,6 +25,7 @@ mod switch;
 
 use self::switch::{Switch, delbuf_msg, switch_to_other_buffer};
 use crate::arglist::check_arg_idx;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::buffer::{BFA_KEEP_UNDO, KEYMAP_INIT};
 use crate::ex_cmds::say;
@@ -37,7 +38,6 @@ use crate::winlayer::{Buf, Win, WinId, tab_windows};
 use core::ffi::CStr;
 use std::ffi::CString;
 
-use crate::autocmd::fire_autocmds_retval;
 use crate::buffer::state::SWAP_EXISTS_ACTION;
 use crate::buffer::{
     BufFlags, BufRef, buf_clear_file, buf_freeall, do_autochdir, do_modelines, fileinfo,
@@ -630,7 +630,7 @@ fn enter_new_buffer(
     // Change directories when the 'acd' option is set.
     do_autochdir();
 
-    // Careful: open_buffer() and apply_autocmds() may change the current
+    // Careful: open_buffer() and autocommands may change the current
     // buffer and window.
     let orig_pos = Win::current().w_cursor();
     state.topline = Win::current().w_topline();
@@ -660,9 +660,9 @@ fn enter_new_buffer(
         // buffer-local options have already been set and may have been changed
         // by the user.
         do_modelines(OptionSetFlags::WINONLY);
-        fire_autocmds_retval(AutoEvent::BufEnter, Buf::current(), retval);
+        Fire::new(AutoEvent::BufEnter, Buf::current()).run_into(retval);
         if !flags.has(EcmdFlags::NOWINENTER) {
-            fire_autocmds_retval(AutoEvent::BufWinEnter, Buf::current(), retval);
+            Fire::new(AutoEvent::BufWinEnter, Buf::current()).run_into(retval);
         }
     }
     check_arg_idx(Win::current());

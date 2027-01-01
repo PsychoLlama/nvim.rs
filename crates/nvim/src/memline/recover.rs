@@ -12,11 +12,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::eval::typval::tv_list_alloc;
 use crate::lua::executor::nlua_call_typval;
 use crate::types::TypVal;
 
-use crate::autocmd::fire_autocmds_for;
 use crate::buffer::{BufFlags, alloc_unregistered_buffer};
 use crate::cstr;
 use crate::env::{expand_env_within, home_to_tilde};
@@ -103,7 +103,7 @@ pub fn ml_recover(checkext: bool) {
         for event in [AutoEvent::BufReadPost, AutoEvent::BufWinEnter] {
             let current = Buf::current();
             let name = current.read().name.shown().map(XString::from_cstr);
-            fire_autocmds_for(event, None, name, false, Some(current), None);
+            Fire::new(event, current).afile(name).run();
         }
     }
 }

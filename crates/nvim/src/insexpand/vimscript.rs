@@ -29,8 +29,7 @@ use crate::winlayer::Win;
 /// Fire `CompleteDone` with `v:event` describing how the completion ended:
 /// `word` is the match accepted, if any.
 pub(crate) fn do_autocmd_completedone(c: Key, mode: CtrlXMode, word: Option<&CStr>) {
-    let mut save_v_event = SAVE_V_EVENT_INIT;
-    let v_event = get_v_event(&mut save_v_event);
+    let v_event = VEvent::open();
     let add_str = |key: &str, val: &CStr| v_event.edit().add_str(key.as_bytes(), Some(val));
 
     let mode_name = ctrl_x_mode_name(mode).unwrap_or(c"");
@@ -44,10 +43,10 @@ pub(crate) fn do_autocmd_completedone(c: Key, mode: CtrlXMode, word: Option<&CSt
         c"discard"
     };
     let _ = add_str("reason", reason);
-    v_event.edit().set_keys_readonly();
+    v_event.seal();
 
     ins_apply_autocmds(AutoEvent::CompleteDone);
-    restore_v_event(v_event, &mut save_v_event);
+    drop(v_event);
 }
 
 /// One match as a locked `v:completed_item` dict.

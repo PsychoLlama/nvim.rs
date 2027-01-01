@@ -500,16 +500,15 @@ pub(crate) fn do_autocmd_cmdlinechanged(firstc: u8) {
         return;
     }
     let mut err: Error = Error::none();
-    let mut save_v_event: SaveVEvent = SAVE_V_EVENT_INIT;
     let firstcbuf = [firstc, 0];
     let firstcbuf = cstr::in_bytes(&firstcbuf);
-    let dict = cmdline_event_dict(&mut save_v_event, firstcbuf);
+    let dict = cmdline_event(firstcbuf);
 
-    // C's TRY_WRAP, with restore_v_event() inside it.
+    // C's TRY_WRAP, with `v:event` put back inside it.
     let mut tstate: TryState = TryState::INIT;
     try_enter(&mut tstate);
     cmdline_autocmd(AutoEvent::CmdlineChanged, firstcbuf);
-    restore_v_event(dict, &mut save_v_event);
+    drop(dict);
     err.absorb(try_leave(&tstate));
 
     if err.is_set() {

@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::autocmd::Fire;
 use crate::charset::skip;
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::eval::EditorCallback;
@@ -315,23 +316,13 @@ fn finish_qf_buffer() {
 
     Buf::current().edit().b_keep_filetype = true; // don't detect 'filetype'
     let buffer = Buf::current_or_none();
-    fire_autocmds_for(
-        AutoEvent::BufReadPost,
-        Some(XString::from_cstr(c"quickfix")),
-        None,
-        false,
-        buffer,
-        None,
-    );
+    Fire::new(AutoEvent::BufReadPost, buffer)
+        .pattern(XString::from_cstr(c"quickfix"))
+        .run();
     let buffer = Buf::current_or_none();
-    fire_autocmds_for(
-        AutoEvent::BufWinEnter,
-        Some(XString::from_cstr(c"quickfix")),
-        None,
-        false,
-        buffer,
-        None,
-    );
+    Fire::new(AutoEvent::BufWinEnter, buffer)
+        .pattern(XString::from_cstr(c"quickfix"))
+        .run();
     Buf::current().set_b_keep_filetype(false);
     Buf::current().set_b_ro_locked(Buf::current().b_ro_locked() - 1);
 

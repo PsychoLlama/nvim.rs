@@ -36,8 +36,6 @@ use crate::option::set_option_direct;
 use i18n::gettext;
 
 use crate::ascii::{CAR, NL};
-use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::fire_autocmds;
 use crate::charset::{skip, vim_is_ident_char};
 use crate::cstr;
 use crate::guard::{SANDBOX, SECURE};
@@ -50,7 +48,7 @@ use crate::runtime::SID_NONE;
 use crate::types::{CmdModFlags, ExArg, GetFileRet, LPos, LineNr, WinKind};
 use crate::window::{win_enter, win_split};
 use crate::winfloat::{win_float_anchor_preview, win_float_special};
-use crate::winlayer::{Buf, Win, windows};
+use crate::winlayer::{Win, windows};
 use core::ffi::CStr;
 
 // The carve of the transpiled module; see each child's docs.
@@ -185,14 +183,6 @@ pub const SUB_HONOR_OPTIONS: SubIgnoreType = 0;
 pub const VGR_FUZZY: ::core::ffi::c_int = 4;
 pub const VGR_NOJUMP: ::core::ffi::c_int = 2;
 pub const VGR_GLOBAL: ::core::ffi::c_int = 1;
-/// Fire `event` for `buffer`: no file name, no pattern, no forcing -- the shape
-/// every buffer-lifecycle autocommand in this family uses.
-///
-/// Safe: [`Buf`] is the live buffer `apply_autocmds` asks for, and the two
-/// file names it also wants are null here.
-pub(super) fn buf_autocmd(event: AutoEvent, buffer: Buf) -> bool {
-    fire_autocmds(event, false, Some(buffer))
-}
 /// Refuse anything that reaches outside the editor while 'secure' is on or a
 /// sandbox is open -- shell commands, `:write`, `:cd` and friends.
 ///

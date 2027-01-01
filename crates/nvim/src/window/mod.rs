@@ -37,6 +37,7 @@
 
 pub(crate) mod state;
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::cstr;
 use crate::memory::XString;
@@ -47,7 +48,6 @@ use crate::types::{CmdIdx, Failed};
 use crate::winlayer::{WinId, prev_window};
 use core::ffi::c_int;
 
-use crate::autocmd::apply_autocmds;
 use crate::buffer::{buf_hide, buf_is_quickfix};
 use crate::context::is_ctx_win;
 use crate::cursor::check_cursor;
@@ -422,20 +422,12 @@ pub(crate) fn make_err(msg: &::core::ffi::CStr) -> Error {
     Error::from_message(ERROR_TYPE_EXCEPTION, msg)
 }
 
-/// `apply_autocmds(event, NULL, NULL, false, buf)`.
-///
-/// **Nothing derived from a window or buffer survives this call**: the event
-/// may close windows, switch tab pages or wipe the buffer.
-fn fire(event: AutoEvent, buffer: Buf) -> bool {
-    apply_autocmds(event, None, None, false, Some(buffer))
-}
-
 /// [`fire`] with a name, which the event reports as `<afile>` and matches
 /// against: a window id for `WinClosed`, a tab page index for `TabClosed`, a
 /// file name for `TabNew`. `None` is the buffer-less form two events take.
 fn fire_named(event: AutoEvent, name: Option<&::core::ffi::CStr>, buffer: Option<Buf>) -> bool {
     let name = name.map(XString::from_cstr);
-    apply_autocmds(event, name.clone(), name, false, buffer)
+    Fire::new(event, buffer).named(name).run()
 }
 
 /// Run one Ex command line, as if the user had typed it.

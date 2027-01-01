@@ -35,6 +35,7 @@
 use super::*;
 use crate::api::private::validate::{err_bad_value, err_expected, err_required};
 use crate::api_error;
+use crate::autocmd::Fire;
 use crate::ex_docmd::is_user_cmd;
 use crate::guard::Suppress;
 use crate::memory::XString;
@@ -227,13 +228,10 @@ fn resolve_command(cmd: &KeyDict_cmd, excmd: &mut ExArg) -> Result<Option<bool>,
         && has_event(AutoEvent::CmdUndefined)
     {
         let event = XString::from_cstr(name.as_cstr());
-        let ret = apply_autocmds(
-            AutoEvent::CmdUndefined,
-            Some(event.clone()),
-            Some(event),
-            true,
-            None,
-        );
+        let ret = Fire::new(AutoEvent::CmdUndefined, None)
+            .named(event)
+            .force(true)
+            .run();
         found = if c_int::from(ret) != 0 && !aborting() {
             excmd.find_command(None)
         } else {

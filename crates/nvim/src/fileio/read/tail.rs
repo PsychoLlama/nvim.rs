@@ -12,7 +12,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::{apply_autocmds_group, augroup_exists, augroup_find};
+use crate::autocmd::Fire;
+use crate::autocmd::{augroup_exists, augroup_find};
 use crate::optionstr::OptString;
 use crate::types::ColNr;
 
@@ -98,7 +99,11 @@ pub(crate) fn run_read_autocmds(
         sfname.map(XString::from_cstr),
     );
     // `filetype` detection is triggered by `BufReadPost`.
-    let fired = apply_autocmds_exarg(ev, iofile, afile.clone(), false, buf, excmd);
+    let fired = Fire::new(ev, buf)
+        .pattern(iofile)
+        .afile(afile.clone())
+        .excmd(excmd)
+        .run();
     if buf_read
         && !Buf::current().b_au_did_filetype()
         && Buf::current().read().b_p_ft.first_byte() != 0
@@ -106,14 +111,11 @@ pub(crate) fn run_read_autocmds(
         // `CURBUF` is re-read because `BufReadPost` may have moved us.
         let ft = Buf::current().read().b_p_ft.get();
         let fname = Buf::current().read().name.shown().map(XString::from_cstr);
-        fire_autocmds_for(
-            AutoEvent::FileType,
-            Some(ft),
-            fname,
-            true,
-            Buf::current_or_none(),
-            None,
-        );
+        Fire::new(AutoEvent::FileType, Buf::current_or_none())
+            .pattern(ft)
+            .afile(fname)
+            .force(true)
+            .run();
     }
     if buf_read
         && !fired
@@ -122,18 +124,12 @@ pub(crate) fn run_read_autocmds(
     {
         // `BufReadPost` was skipped (a `nested=false` autocommand loaded
         // the buffer) and 'filetype' is empty: retry detection now.
-        apply_autocmds_group(
-            AutoEvent::BufReadPost,
-            afile,
-            None,
-            true,
-            augroup_find(b"filetypedetect"),
-            Buf::current_or_none(),
-            Win::current_or_none(),
-            None,
-            None,
-            false,
-        );
+        Fire::new(AutoEvent::BufReadPost, Buf::current_or_none())
+            .pattern(afile)
+            .force(true)
+            .group(augroup_find(b"filetypedetect"))
+            .win(Win::current_or_none())
+            .run();
     }
     if MSG_SCROLLED.get() == n {
         MSG_SCROLL.set(m);

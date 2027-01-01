@@ -1,13 +1,14 @@
 //! `nvim_exec_autocmds()`: firing an event by hand.
 //!
 //! It resolves the same (events, pattern, group, buffer) tuple the other
-//! entry points do, then calls `apply_autocmds_group` once per event with
+//! entry points do, then calls [`Fire::run`] once per event with
 //! the caller's `data` published as `v:event` for the duration.
 
 #![forbid(unsafe_code)]
 
 use super::*;
 use crate::api::private::validate::{err_bad_number, err_bad_value, err_conflict, err_expected};
+use crate::autocmd::Fire;
 use crate::memory::XString;
 use crate::narrow::number_as_int;
 use crate::option::defs::OptionSetFlags;
@@ -86,21 +87,14 @@ pub fn nvim_exec_autocmds(event: Object, opts: &mut KeyDict_exec_autocmds) -> Re
             } else {
                 None
             };
-            did_aucmd = ::core::ffi::c_int::from(did_aucmd)
-                | ::core::ffi::c_int::from(apply_autocmds_group(
-                    event_nr,
-                    pattern,
-                    None,
-                    true,
-                    au_group,
-                    buffer,
-                    None,
-                    None,
-                    event_data.as_ref(),
-                    // A buffer given runs the handlers with it current.
-                    has_buf,
-                ))
-                != 0;
+            did_aucmd |= Fire::new(event_nr, buffer)
+                .pattern(pattern)
+                .force(true)
+                .group(au_group)
+                .data(event_data.as_ref())
+                // A buffer given runs the handlers with it current.
+                .in_buffer(has_buf)
+                .run();
             pat_index = pat_index.wrapping_add(1);
         }
         event_str_index = event_str_index.wrapping_add(1);

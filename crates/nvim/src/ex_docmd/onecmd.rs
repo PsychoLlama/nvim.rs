@@ -13,6 +13,7 @@
 //! command modifiers.
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::ex_docmd::ex_msg;
 use crate::memory::XString;
@@ -22,7 +23,7 @@ use core::ffi::CStr;
 use core::ptr;
 use std::ffi::CString;
 
-use crate::autocmd::{fire_autocmds_for, has_event};
+use crate::autocmd::has_event;
 
 use crate::debugger::dbg_check_breakpoint;
 use crate::eval::userfunc::current_func_returned;
@@ -232,14 +233,7 @@ impl ExArg<'_> {
             let name = self.line.slice_at(self.line.cmd, end - self.line.cmd);
             let cmdname = XString::from_bytes(name);
             let event = AutoEvent::CmdUndefined;
-            let ret = fire_autocmds_for(
-                event,
-                Some(cmdname.clone()),
-                Some(cmdname),
-                true,
-                None,
-                None,
-            );
+            let ret = Fire::new(event, None).named(cmdname).force(true).run();
             // Look again only if the autocommands did something and did not
             // fail.
             p = if ret && !aborting() {

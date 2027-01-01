@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::cstr;
 use crate::guard::Suppress;
 use crate::message::E_INVARG;
@@ -15,7 +16,6 @@ use crate::semsg;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
 
-use crate::autocmd::apply_autocmds_exarg;
 use crate::autocmd::defs::AutoEvent;
 use crate::charset::Chartab;
 use crate::charset::check_isopt;
@@ -357,14 +357,11 @@ pub(crate) fn ex_ownsyntax(excmd: &mut ExArg) {
     // Apply the Syntax autocommand, which finds and loads the syntax file.
     let buffer = Buf::current();
     let arg = buffer.read().name.shown().map(XString::from_cstr);
-    let _ = apply_autocmds_exarg(
-        AutoEvent::Syntax,
-        Some(XString::from_bytes(cstr::until_nul(excmd.line.arg()))),
-        arg,
-        true,
-        Some(buffer),
-        None,
-    );
+    let _ = Fire::new(AutoEvent::Syntax, buffer)
+        .pattern(XString::from_bytes(cstr::until_nul(excmd.line.arg())))
+        .afile(arg)
+        .force(true)
+        .run();
 
     // Move the value of b:current_syntax to w:current_syntax.
     if let Some(new_value) = var_string_value(b"b:current_syntax") {

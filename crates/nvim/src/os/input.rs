@@ -29,9 +29,10 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::ascii::CTRL_C;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::DID_CURSORHOLD;
-use crate::autocmd::{fire_autocmds, trigger_cursorhold};
+use crate::autocmd::trigger_cursorhold;
 use crate::eval::vars::set_vim_var_nr;
 use crate::global_cell::GlobalCell;
 use crate::input::state::{GOT_INT, TYPEBUF_WAS_FILLED};
@@ -131,7 +132,7 @@ fn cursorhold_event() {
     } else {
         AutoEvent::CursorHold
     } as AutoEvent;
-    fire_autocmds(event, false, Buf::current_or_none());
+    Fire::new(event, Buf::current_or_none()).run();
     DID_CURSORHOLD.set(true);
 }
 

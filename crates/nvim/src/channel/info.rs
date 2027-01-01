@@ -7,23 +7,24 @@
 #![forbid(unsafe_code)]
 
 use crate::api::private::converter::object_into_vim;
+use crate::autocmd::Fire;
 use crate::types::DictBuilder;
 use core::ffi::CStr;
 use std::ffi::CString;
 
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{fire_autocmds, has_event};
+use crate::autocmd::has_event;
 use crate::channel::CHANNELS;
 use crate::channel::defs::{ChannelStream, ChannelStreamType};
 use crate::eval::encode::encode_tv2json;
-use crate::eval::{eval_source_name_line, get_v_event, restore_v_event};
+use crate::eval::{VEvent, eval_source_name_line};
 use crate::event::proc::proc_is_stopped;
 use crate::log::{LOGLVL_INF, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::os::libc::uint64_t;
 use crate::registry::SlotTable;
 use crate::terminal::terminal_buf;
-use crate::types::{ApiDict, ApiString, Array, Integer, Object, SaveVEvent, TypVal, VAR_DICT};
+use crate::types::{ApiDict, ApiString, Array, Integer, Object, TypVal, VAR_DICT};
 use crate::winlayer::Buf;
 use eventloop::queue::put_id_event_on_main_loop;
 
@@ -90,15 +91,14 @@ fn set_info_event(id: uint64_t, row: u64) {
         .and_then(AutoEvent::at_row)
         .expect("`channel_info_changed` queued a real event");
 
-    let mut save_v_event = SaveVEvent::default();
-    let dict = get_v_event(&mut save_v_event);
+    let dict = VEvent::open();
     let retval = info_tv(id);
     if let Some(info) = retval.dict_shared() {
         let _ = dict.edit().add_dict(b"info", Some(info.clone()));
     }
-    dict.edit().set_keys_readonly();
-    fire_autocmds(event, true, Buf::current_or_none());
-    restore_v_event(dict, &mut save_v_event);
+    dict.seal();
+    Fire::new(event, Buf::current_or_none()).force(true).run();
+    drop(dict);
     channel_decref(id);
 }
 

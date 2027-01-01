@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::Fire;
 use crate::guard::Lock;
 use crate::input::captured_stuff;
 use crate::normal::defs::MotionType;
@@ -46,10 +47,7 @@ pub(super) fn put_do_autocmd(regname: RegName, text: PutText<'_>, post: bool, di
         return;
     }
 
-    let mut save_v_event = SaveVEvent {
-        sve_did_save: false,
-    };
-    let dict = get_v_event(&mut save_v_event);
+    let dict = VEvent::open();
 
     let (contents, regtype): (Vec<Vec<u8>>, _) = match text {
         PutText::LastInsert => (
@@ -85,7 +83,7 @@ pub(super) fn put_do_autocmd(regname: RegName, text: PutText<'_>, post: bool, di
         BOOL_VAR_FALSE
     };
     let _ = dict.edit().add_bool(b"visual", visual);
-    dict.edit().set_keys_readonly();
+    dict.seal();
 
     RECURSIVE.set(true);
     let locked = Lock::text();
@@ -94,9 +92,9 @@ pub(super) fn put_do_autocmd(regname: RegName, text: PutText<'_>, post: bool, di
     } else {
         AutoEvent::TextPutPre
     };
-    apply_autocmds(event, None, None, false, Buf::current_or_none());
+    Fire::new(event, Buf::current_or_none()).run();
     drop(locked);
     RECURSIVE.set(false);
 
-    restore_v_event(dict, &mut save_v_event);
+    drop(dict);
 }

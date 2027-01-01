@@ -23,8 +23,9 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{apply_autocmds, has_event};
+use crate::autocmd::has_event;
 use crate::buffer::do_buffer;
 use crate::buffer::{BufAction, BufTarget, Closing};
 use crate::cursor::coladvance;
@@ -266,7 +267,7 @@ pub(crate) fn terminal_enter() -> bool {
     s.term.read().retain();
     // SAFETY: TermEnter against a live buffer; nothing of the terminal or
     // the session is borrowed across it.
-    apply_autocmds(AutoEvent::TermEnter, None, None, false, Some(buf));
+    Fire::new(AutoEvent::TermEnter, buf).run();
     may_trigger_modechanged();
     s.term.read().release();
     if s.term.read().buf_handle.get() == Handle::NONE {
@@ -306,7 +307,7 @@ pub(crate) fn terminal_enter() -> bool {
 
     let buffer = Some(Buf::current());
 
-    apply_autocmds(AutoEvent::TermLeave, None, None, false, buffer);
+    Fire::new(AutoEvent::TermLeave, buffer).run();
     if s.close {
         s.term.read().release();
         let buf_handle = s.term.read().buf_handle.get();
@@ -422,7 +423,7 @@ pub(crate) fn terminal_check(s: &mut TerminalState) -> Step {
     if observed && buf.b_last_changedtick_i() != buf.b_changedtick() {
         // SAFETY: TextChangedT against a live buffer; nothing of the
         // terminal or the session is borrowed across it.
-        apply_autocmds(AutoEvent::TextChangedT, None, None, false, Some(buf));
+        Fire::new(AutoEvent::TextChangedT, buf).run();
         let buf = Buf::current();
         buf.set_b_last_changedtick_i(buf.b_changedtick());
     }

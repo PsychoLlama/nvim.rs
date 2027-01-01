@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::fire;
 use crate::eval::typval::DI_FLAGS_FIX;
 use crate::eval::typval::DI_FLAGS_RO;
 use crate::fileio::ReadFlags;
@@ -143,7 +144,7 @@ pub(crate) fn set_curbuf(buffer: Buf, action: BufAction, update_jumplist: bool) 
     // Don't restart Select mode after switching to another buffer.
     VISUAL_RESELECT.set(0);
 
-    // close_windows() or apply_autocmds() may change curbuf and wipe out "buf"
+    // close_windows() or an autocommand may change curbuf and wipe out "buf"
     let prevbuf = Buf::current();
     let prevbufref = BufRef::of(prevbuf);
     let newbufref = BufRef::of(buffer);

@@ -40,17 +40,16 @@ pub(crate) mod termrequest;
 
 use crate::api::private::helpers::{dict_get_value, scope_vars};
 use crate::autocmd::AUGROUP_ALL;
+use crate::autocmd::Fire;
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{
-    apply_autocmds, apply_autocmds_group, block_autocmds, is_autocmd_blocked, unblock_autocmds,
-};
+use crate::autocmd::{block_autocmds, is_autocmd_blocked, unblock_autocmds};
 use crate::change::deleted_lines_buf;
 use crate::context::{CtxSwitch, CtxSwitchFlags, is_ctx_win};
 use crate::cursor_shape::{SHAPE_IDX_TERM, shape_entry};
 use crate::drawscreen::redraw_buf_line_later;
+use crate::eval::VEvent;
 use crate::eval::typval::DictRef;
 use crate::eval::vars::globvar_dict;
-use crate::eval::{get_v_event, restore_v_event};
 use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
 use crate::highlight::color_by_name;
 use crate::highlight::{HlAttrFlags, hl_combine_attr, hl_get_term_attr};
@@ -66,9 +65,7 @@ use crate::state::mode::STATE;
 use crate::terminal::state::{SELECTIONBUF_SIZE, Terminal, TerminalOptions};
 use crate::types::ApiString;
 use crate::types::builders::DictBuf;
-use crate::types::{
-    BufferHandle, ColNr, Handle, LineNr, Object, Pos, RefcountSize, SaveVEvent, VarNumber,
-};
+use crate::types::{BufferHandle, ColNr, Handle, LineNr, Object, Pos, RefcountSize, VarNumber};
 use crate::winlayer::buffer;
 use crate::winlayer::{Buf, Win, tab_windows, windows};
 use core::ffi::{CStr, c_int};
@@ -305,7 +302,7 @@ pub(crate) fn terminal_open(term: Term, buffer: Buf, attached: &dyn Fn() -> bool
     // SAFETY: TermOpen against a live buffer. It may wipe the buffer or
     // close the terminal, which is what the re-check below is for, and
     // nothing of either is borrowed across it.
-    apply_autocmds(AutoEvent::TermOpen, None, None, false, Some(buffer));
+    Fire::new(AutoEvent::TermOpen, buffer).run();
     switch.restore();
     // TermOpen may have closed and freed the terminal; it is only reached
     // again once its driver says it still holds it.
@@ -420,11 +417,9 @@ pub(crate) fn terminal_close(term: Term, status: c_int) {
     if is_autocmd_blocked() {
         return;
     }
-    // A plain save area `get_v_event` fills in, restored below.
-    let mut save_v_event = SaveVEvent::default();
-    let dict = get_v_event(&mut save_v_event);
+    let dict = VEvent::open();
     let _ = dict.edit().add_number(b"status", VarNumber::from(status));
-    dict.edit().set_keys_readonly();
+    dict.seal();
     let mut payload = DictBuf::<1>::new();
     payload.insert(c"pos", Object::integer(i64::from(pos)));
     let data = payload.object();
@@ -433,19 +428,12 @@ pub(crate) fn terminal_close(term: Term, status: c_int) {
     // TermClose against a live buffer; nothing of the terminal is borrowed
     // across it.
     let event = AutoEvent::TermClose;
-    apply_autocmds_group(
-        event,
-        None,
-        None,
-        exited,
-        group,
-        buf,
-        None,
-        None,
-        Some(&data),
-        false,
-    );
-    restore_v_event(dict, &mut save_v_event);
+    Fire::new(event, buf)
+        .force(exited)
+        .group(group)
+        .data(&data)
+        .run();
+    drop(dict);
 }
 
 /// Redraw the last line of a terminal's buffer, where the "running" /

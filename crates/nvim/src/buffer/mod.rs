@@ -17,8 +17,8 @@
 //! | [`modeline`] | `chk_modeline()` and `'modelines'` |
 //! | [`type`] | the `'buftype'` predicates |
 //!
-//! What stays here is the flag alphabet the twelve share (`DOBUF_*`,
-//! `BLN_*`, `BFA_*`, `READ_*`), the [`BufRef`] layer every one of them uses to
+//! What stays here is the flag alphabet the twelve share (`BLN_*`, `BFA_*`,
+//! `READ_*`), the [`BufRef`] layer every one of them uses to
 //! survive an autocommand (upstream's `set_bufref`/`bufref_valid`, plus
 //! [`buf_valid`]), the
 //! `b:changedtick` and buffer-number counters, `buf_meta_total` -- the
@@ -46,12 +46,12 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 pub(crate) mod state;
+use crate::autocmd::Fire;
 use crate::fuzzy::FUZZY_SCORE_NONE;
 use crate::undo::{NO_LOCAL_UNDOLEVEL, buf_is_changed};
 use i18n::gettext;
 
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::fire_autocmds;
 use crate::ex_cmds::{EcmdFlags, do_ecmd};
 use crate::memline::{SEA_DIALOG, SEA_NONE, SEA_QUIT, SEA_RECOVER, ml_delete};
 use crate::runtime::SID_MODELINE;
@@ -61,9 +61,7 @@ use crate::winlayer::BufId;
 use core::ffi::{CStr, c_int};
 use core::ptr;
 
-use crate::autocmd::{
-    apply_autocmds_exarg, block_autocmds, fire_autocmds_retval, unblock_autocmds,
-};
+use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::change::unchanged;
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::ex_eval::aborting;
@@ -285,26 +283,17 @@ pub(crate) fn err(msg: &'static CStr) {
     emsg(gettext(msg));
 }
 
-/// `apply_autocmds(event, NULL, NULL, false, buf)`.
-///
-/// **Everything the caller holds may be stale afterwards** -- take a
-/// [`BufRef`] first.
-pub(crate) fn fire(event: AutoEvent, buffer: Buf) -> bool {
-    fire_autocmds(event, false, Some(buffer))
-}
-
-/// `apply_autocmds(event, buf->b_fname, buf->b_fname, false, buf)`, the form
-/// the unload/delete/wipe events take.
+/// Fire `event` for `buffer` under its own name, the form the unload/delete/wipe events take.
 pub(crate) fn fire_named(event: AutoEvent, buffer: Buf) -> bool {
     let name = buffer.read().name.shown().map(XString::from_cstr);
-    apply_autocmds_exarg(event, name.clone(), name, false, Some(buffer), None)
+    Fire::new(event, buffer).named(name).run()
 }
 
 /// [`fire_named`] for an event about window `win` (`ev.win`; the current
 /// window for `None`).
 pub(crate) fn fire_named_win(event: AutoEvent, buffer: Buf, win: Option<Win>) -> bool {
     let name = buffer.read().name.shown().map(XString::from_cstr);
-    crate::autocmd::apply_autocmds_win(event, name.clone(), name, false, Some(buffer), win)
+    Fire::new(event, buffer).named(name).win(win).run()
 }
 
 /// `ml_delete()` on the current buffer.
