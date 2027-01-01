@@ -323,11 +323,15 @@ xdg=$run_dir/Xtest_xdg
 # a command line that fits upstream's into a hit-enter prompt (tui_spec
 # ":connect … relative to CWD").
 #
-# $TMPDIR itself is a directory below it, as upstream's is a directory of its
-# own: legacy/fnamemodify_spec sets $HOME three levels up from $TMPDIR and
-# expects `:~` not to reach $TMPDIR.
-rundir=/tmp/nvim_$(cksum <<<"$run_dir" | cut -d' ' -f1)
-tmpdir=$rundir/tmp
+# Peer discovery (`serverlist()`, `:connect`) walks the *parent* of
+# stdpath("run"), within a second. So the two sit in a directory of the run's
+# own: straight in /tmp, a run would walk whatever else /tmp holds.
+#
+# $TMPDIR is beside it and no deeper: legacy/fnamemodify_spec sets $HOME three
+# levels up from $TMPDIR and expects `:~` not to reach $TMPDIR.
+run_tmp=/tmp/nv_$(cksum <<<"$run_dir" | cut -d' ' -f1)
+rundir=$run_tmp/r
+tmpdir=$run_tmp/tmp
 # The marker is what makes the root ours to delete: a mistyped
 # NVIM_TEST_RUN_DIR naming a real directory is refused, not emptied.
 if [[ -e $run_dir && ! -e $run_dir/.nvim-test-run ]]; then
@@ -346,9 +350,10 @@ if ((jobs > 1)); then
   run_shards || status=$?
   exit "$status"
 fi
-chmod -R u+rwX "$run_dir" "$rundir" 2>/dev/null || true
-rm -rf "$run_dir" "$rundir"
-mkdir -p "$xdg" "$tmpdir" "$run_dir/home"
+chmod -R u+rwX "$run_dir" "$run_tmp" 2>/dev/null || true
+rm -rf "$run_dir" "$run_tmp"
+mkdir -p "$xdg" "$rundir" "$tmpdir" "$run_dir/home"
+chmod 700 "$rundir"
 touch "$run_dir/.nvim-test-run"
 
 # The harness runs from inside the XDG sandbox; these links make repo-relative
