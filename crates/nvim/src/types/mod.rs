@@ -64,6 +64,6 @@ pub use self::typval::{
 pub(crate) use self::typval::{FuncBody, FuncProfile};
 pub use self::vim::{CdCause, CdScope, Direction, Failed};
 pub(crate) use self::window::WinKind;
-pub use self::window::{Frame, Tabpage, WLine, WinInfo, WinOpt, Window};
+pub use self::window::{Frame, Tabpage, WLine, WinInfo, Window};
 pub use apivalue::ApiString;
 pub use apivalue::{ArrayBuf, DictBuf, builders};

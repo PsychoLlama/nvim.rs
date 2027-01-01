@@ -20,10 +20,11 @@ use core::ffi::c_int;
 
 use crate::global_cell::{Field, field};
 use crate::memory::XString;
+use crate::option::WinOpt;
 use crate::option::defs::{OptIndex, OptStr, OptVal};
 use crate::options::vars::{BoolOpt, CbOpt, NumOpt, StrOpt};
 use crate::optionstr::OptString;
-use crate::types::{Buffer, Callback, OptInt, SynBlock, WinOpt, Window};
+use crate::types::{Buffer, Callback, OptInt, SynBlock, Window};
 use crate::winlayer::{Buf, Win};
 use slot::EditPart;
 

@@ -57,7 +57,7 @@ macro_rules! win_var {
         $crate::option::OptSlot::from($crate::option::Local::Win(
             $win,
             $crate::option::WinOptSet::One,
-            const { $crate::global_cell::field!($crate::types::WinOpt, $field) },
+            const { $crate::global_cell::field!($crate::option::WinOpt, $field) },
         ))
     };
 }

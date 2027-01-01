@@ -27,6 +27,7 @@ use crate::ex_getln::{check_opt_wim, derive_cedit_key};
 use crate::highlight::{HlAttrFlags, ns_hl_def};
 use crate::highlight_group::{highlight_changed, syn_check_group};
 use crate::indent::replace_tabstop_array;
+use crate::option::WinOpt;
 use crate::option::defs::{OptIndex, OptionSetFlags};
 use crate::option::vars::{
     P_BIN, P_ET, P_ML, P_SPS, P_TW, P_WIM, P_WM, WIM_FLAGS, p_et, p_ml, p_tw, p_wm,
@@ -39,7 +40,7 @@ use crate::os::libc::uint32_t;
 use crate::spell::{compile_cap_prog, did_set_spell_option};
 use crate::spellsuggest::{spell_apply_sps, spell_check_sps};
 use crate::startup::starting;
-use crate::types::{ApiString, Buffer, OptInt, WinOpt};
+use crate::types::{ApiString, Buffer, OptInt};
 
 use super::{
     FILLCHARS, LISTCHARS, Local, OPT_FLAG_HL_ONLY, OPT_FLAG_INSECURE, OPT_FLAG_REDR_ALL,

@@ -27,6 +27,7 @@ use crate::ex_getln::state::CMDPREVIEW;
 use crate::highlight_group::init_highlight;
 use crate::indent::briopt_check;
 use crate::message::{messagesopt_changed, msg_grid_validate};
+use crate::option::WinOpt;
 use crate::option::defs::{OptError, OptSet, OptionSetFlags};
 use crate::option::vars::{
     BREAKAT_FLAGS, P_BG, P_MOUSESCROLL, P_MOUSESCROLL_HOR, P_MOUSESCROLL_VERT, VE_FLAGS, WIM_FLAGS,
@@ -36,9 +37,7 @@ use crate::option::{fill_culopt_flags, parse_winhl_opt};
 use crate::options::{OPT_AMBIWIDTH, OPT_VE_VALUES};
 use crate::optionstr::BreakAt;
 use crate::state::mode::{KM_STARTSEL, KM_STOPSEL};
-use crate::types::{
-    ColNr, FLOAT_RELATIVE_EDITOR, FloatAnchor, LPos, LineNr, OptInt, WinConfig, WinOpt,
-};
+use crate::types::{ColNr, FLOAT_RELATIVE_EDITOR, FloatAnchor, LPos, LineNr, OptInt, WinConfig};
 
 use super::frame::{invalid, local_window, new_bytes, new_value, old_bytes, varp, win};
 use super::{

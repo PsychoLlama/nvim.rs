@@ -15,7 +15,6 @@ use crate::buffer::{BCO_ALWAYS, BCO_ENTER, BCO_NOHELP, KEYMAP_INIT, free_buf_opt
 use crate::narrow::as_index;
 use crate::option::{OPT_FLAG_INSECURE, install_buf_callback, option_is_insecure};
 use crate::os::libc::uint32_t;
-use crate::undo::NO_LOCAL_UNDOLEVEL;
 use core::ffi::{CStr, c_int, c_uint};
 
 use crate::charset::buf_init_isk_chartab;
@@ -54,7 +53,7 @@ use crate::optionstr::{
     OptStringRef, check_buf_options, check_window_signcolumn, set_window_chars_option,
 };
 use crate::spell::compile_cap_prog;
-use crate::types::{CmdModFlags, ColNr, OptInt, ScriptCtx, WinOpt};
+use crate::types::{CmdModFlags, ColNr, OptInt, ScriptCtx};
 use crate::window::{check_window_colorcolumn, set_winbar_win};
 use crate::winlayer::{Buf, Win};
 
@@ -78,147 +77,15 @@ fn dup(value: &CStr) -> Option<XString> {
 pub(crate) fn win_copy_options(wp_from: Win, wp_to: Win) {
     // Two windows, so the two borrows below are of two objects.
     debug_assert!(wp_from != wp_to);
-    copy_winopt(&wp_from.read().w_onebuf_opt, &mut wp_to.edit().w_onebuf_opt);
-    copy_winopt(&wp_from.read().w_allbuf_opt, &mut wp_to.edit().w_allbuf_opt);
+    wp_to
+        .edit()
+        .w_onebuf_opt
+        .copy_from(&wp_from.read().w_onebuf_opt);
+    wp_to
+        .edit()
+        .w_allbuf_opt
+        .copy_from(&wp_from.read().w_allbuf_opt);
     didset_window_options(wp_to, true);
-}
-
-/// Copy one window's worth of option values. A string value is duplicated,
-/// and what `t` held is dropped.
-pub(crate) fn copy_winopt(f: &WinOpt, t: &mut WinOpt) {
-    t.wo_arab = f.wo_arab;
-    t.wo_list = f.wo_list;
-    t.wo_lcs = f.wo_lcs.clone();
-    t.wo_fcs = f.wo_fcs.clone();
-    t.wo_nu = f.wo_nu;
-    t.wo_rnu = f.wo_rnu;
-    t.wo_ve = f.wo_ve.clone();
-    t.wo_ve_flags = f.wo_ve_flags;
-    t.wo_nuw = f.wo_nuw;
-    t.wo_rl = f.wo_rl;
-    t.wo_rlc = f.wo_rlc.clone();
-    t.wo_sbr = f.wo_sbr.clone();
-    t.wo_stl = f.wo_stl.clone();
-    t.wo_wbr = f.wo_wbr.clone();
-    t.wo_wrap = f.wo_wrap;
-    t.wo_wrap_save = f.wo_wrap_save;
-    t.wo_lbr = f.wo_lbr;
-    t.wo_bri = f.wo_bri;
-    t.wo_briopt = f.wo_briopt.clone();
-    t.wo_scb = f.wo_scb;
-    t.wo_scb_save = f.wo_scb_save;
-    t.wo_sms = f.wo_sms;
-    t.wo_crb = f.wo_crb;
-    t.wo_crb_save = f.wo_crb_save;
-    t.wo_siso = f.wo_siso;
-    t.wo_so = f.wo_so;
-    t.wo_sop = f.wo_sop;
-    t.wo_spell = f.wo_spell;
-    t.wo_cuc = f.wo_cuc;
-    t.wo_cul = f.wo_cul;
-    t.wo_culopt = f.wo_culopt.clone();
-    t.wo_cc = f.wo_cc.clone();
-    t.wo_diff = f.wo_diff;
-    t.wo_diff_saved = f.wo_diff_saved;
-    t.wo_eiw = f.wo_eiw.clone();
-    t.wo_cocu = f.wo_cocu.clone();
-    t.wo_cole = f.wo_cole;
-    t.wo_fdc = f.wo_fdc.clone();
-    // The four `_save` copies only hold anything while `:diffthis` is
-    // in effect; otherwise they are the unset string, not a value to
-    // duplicate.
-    t.wo_fdc_save = if f.wo_diff_saved {
-        f.wo_fdc_save.clone()
-    } else {
-        None
-    };
-    t.wo_fen = f.wo_fen;
-    t.wo_fen_save = f.wo_fen_save;
-    t.wo_fdi = f.wo_fdi.clone();
-    t.wo_fml = f.wo_fml;
-    t.wo_fdl = f.wo_fdl;
-    t.wo_fdl_save = f.wo_fdl_save;
-    t.wo_fdm = f.wo_fdm.clone();
-    t.wo_fdm_save = if f.wo_diff_saved {
-        f.wo_fdm_save.clone()
-    } else {
-        None
-    };
-    t.wo_fdn = f.wo_fdn;
-    // An "expr" option's callback is an expression or a Lua function, and
-    // releasing either runs nothing, so the old ones go under the borrow.
-    core::mem::replace(&mut t.wo_fde, f.wo_fde.duplicate()).clear();
-    core::mem::replace(&mut t.wo_fdt, f.wo_fdt.duplicate()).clear();
-    t.wo_fmr = f.wo_fmr.clone();
-    t.wo_scl = f.wo_scl.clone();
-    t.wo_lhi = f.wo_lhi;
-    t.wo_winhl = f.wo_winhl.clone();
-    t.wo_winbl = f.wo_winbl;
-    t.wo_stc = f.wo_stc.clone();
-    t.wo_wrap_flags = f.wo_wrap_flags;
-    t.wo_stl_flags = f.wo_stl_flags;
-    t.wo_wbr_flags = f.wo_wbr_flags;
-    t.wo_fde_flags = f.wo_fde_flags;
-    t.wo_fdt_flags = f.wo_fdt_flags;
-    t.wo_script_ctx = f.wo_script_ctx;
-}
-
-/// Release every string value and callback a window's option set owns.
-pub(crate) fn clear_winopt(wop: &mut WinOpt) {
-    let WinOpt {
-        wo_fdc,
-        wo_fdc_save,
-        wo_fdi,
-        wo_fdm,
-        wo_fdm_save,
-        wo_fde,
-        wo_fdt,
-        wo_fmr,
-        wo_eiw,
-        wo_scl,
-        wo_rlc,
-        wo_sbr,
-        wo_stl,
-        wo_culopt,
-        wo_cc,
-        wo_cocu,
-        wo_briopt,
-        wo_winhl,
-        wo_lcs,
-        wo_fcs,
-        wo_ve,
-        wo_wbr,
-        wo_stc,
-        ..
-    } = wop;
-    for field in [
-        wo_fdc,
-        wo_fdc_save,
-        wo_fdi,
-        wo_fdm,
-        wo_fdm_save,
-        wo_fmr,
-        wo_eiw,
-        wo_scl,
-        wo_rlc,
-        wo_sbr,
-        wo_stl,
-        wo_culopt,
-        wo_cc,
-        wo_cocu,
-        wo_briopt,
-        wo_winhl,
-        wo_lcs,
-        wo_fcs,
-        wo_ve,
-        wo_wbr,
-        wo_stc,
-    ] {
-        *field = None;
-    }
-    // Expressions or Lua functions: releasing one runs nothing.
-    wo_fde.clear();
-    wo_fdt.clear();
 }
 
 /// Rebuild everything a window derives from its option values, after they
@@ -253,6 +120,20 @@ pub(crate) fn didset_window_options(window: Win, valid_cursor: bool) {
     let _ = check_window_signcolumn(window);
     let _ = set_winbar_win(window, false, valid_cursor);
     w.grid_alloc().set_blending(w.wo_winbl() > 0 as OptInt);
+}
+
+/// Give a buffer the global value of each option listed, attributed to
+/// whatever script set that: `setter = getter, index` for a number or flag,
+/// `text field = getter, index` for a string, which is duplicated.
+macro_rules! copy_global {
+    ($b:ident; $(text $($field:ident).+ = $global:ident, $idx:ident;)+) => {$(
+        $b.edit().$($field).+ = $global(dup);
+        copy_sctx($b, $idx);
+    )+};
+    ($b:ident; $($setter:ident = $global:ident, $idx:ident;)+) => {$(
+        $b.$setter($global());
+        copy_sctx($b, $idx);
+    )+};
 }
 
 /// Attribute a buffer-local option to whatever script set the global value
@@ -328,7 +209,7 @@ pub(crate) fn buf_copy_options(buffer: Buf, flags: c_int) {
         copy_text_options(b);
         copy_spell_options(b);
         copy_expression_options(b);
-        unset_global_local_options(b);
+        copy_remaining_options(b);
         did_isk = copy_help_sensitive_options(b, dont_do_help, save_p_isk);
     }
 
@@ -362,60 +243,50 @@ fn reset_buffer_options(b: Buf) {
             _ => p_ff(dup),
         };
         b.edit().b_p_ff = value;
-        b.edit().b_p_bh = None;
-        b.edit().b_p_bt = None;
     }
 }
 
 /// Indenting, text width, binary, end-of-line, modeline and swap file.
 fn copy_editing_options(b: Buf) {
-    b.set_b_p_ai(p_ai());
-    copy_sctx(b, BUF_OPT_AUTOINDENT);
+    copy_global! { b;
+        set_b_p_ai = p_ai, BUF_OPT_AUTOINDENT;
+        set_b_p_sw = p_sw, BUF_OPT_SHIFTWIDTH;
+        set_b_p_scbk = p_scbk, BUF_OPT_SCROLLBACK;
+        set_b_p_tw = p_tw, BUF_OPT_TEXTWIDTH;
+        set_b_p_wm = p_wm, BUF_OPT_WRAPMARGIN;
+        set_b_p_bin = p_bin, BUF_OPT_BINARY;
+        set_b_p_bomb = p_bomb, BUF_OPT_BOMB;
+        set_b_p_et = p_et, BUF_OPT_EXPANDTAB;
+        set_b_p_fixeol = p_fixeol, BUF_OPT_FIXENDOFLINE;
+        set_b_p_follow = p_follow, BUF_OPT_FOLLOW;
+        set_b_p_ml = p_ml, BUF_OPT_MODELINE;
+        set_b_p_inf = p_inf, BUF_OPT_INFERCASE;
+    }
     b.set_b_p_ai_nopaste(paste_saved(|saved| saved.ai));
-    b.set_b_p_sw(p_sw());
-    copy_sctx(b, BUF_OPT_SHIFTWIDTH);
-    b.set_b_p_scbk(p_scbk());
-    copy_sctx(b, BUF_OPT_SCROLLBACK);
-    b.set_b_p_tw(p_tw());
-    copy_sctx(b, BUF_OPT_TEXTWIDTH);
     b.set_b_p_tw_nopaste(paste_saved(|saved| saved.tw));
     b.set_b_p_tw_nobin(bin_save().tw);
-    b.set_b_p_wm(p_wm());
-    copy_sctx(b, BUF_OPT_WRAPMARGIN);
     b.set_b_p_wm_nopaste(paste_saved(|saved| saved.wm));
     b.set_b_p_wm_nobin(bin_save().wm);
-    b.set_b_p_bin(p_bin());
-    copy_sctx(b, BUF_OPT_BINARY);
-    b.set_b_p_bomb(p_bomb());
-    copy_sctx(b, BUF_OPT_BOMB);
-    b.set_b_p_et(p_et());
-    copy_sctx(b, BUF_OPT_EXPANDTAB);
-    b.set_b_p_fixeol(p_fixeol());
-    copy_sctx(b, BUF_OPT_FIXENDOFLINE);
-    b.set_b_p_follow(p_follow());
-    copy_sctx(b, BUF_OPT_FOLLOW);
     b.set_b_p_et_nobin(bin_save().et);
     b.set_b_p_et_nopaste(paste_saved(|saved| saved.et));
-    b.set_b_p_ml(p_ml());
-    copy_sctx(b, BUF_OPT_MODELINE);
     b.set_b_p_ml_nobin(bin_save().ml);
-    b.set_b_p_inf(p_inf());
-    copy_sctx(b, BUF_OPT_INFERCASE);
 
     // `:noswapfile` wins over the global 'swapfile', and leaves the
     // script context alone because nothing set it.
     if cmdmod_has(CmdModFlags::NOSWAPFILE) {
         b.set_b_p_swf(false);
     } else {
-        b.set_b_p_swf(p_swf());
-        copy_sctx(b, BUF_OPT_SWAPFILE);
+        copy_global! { b;
+            set_b_p_swf = p_swf, BUF_OPT_SWAPFILE;
+        }
     }
 }
 
 /// The completion sources and the completion, omni and tag functions.
 fn copy_completion_options(b: Buf) {
-    b.edit().b_p_cpt = p_cpt(dup);
-    copy_sctx(b, BUF_OPT_COMPLETE);
+    copy_global! { b;
+        text b_p_cpt = p_cpt, BUF_OPT_COMPLETE;
+    }
     b.edit().b_p_cpt_flags = global_insecure_word(BUF_OPT_COMPLETE);
     set_buflocal_cpt_callbacks(b);
     install_buf_callback(b.edit().map(|b| &mut b.b_p_cfu), Some(P_CFU.get()));
@@ -428,11 +299,30 @@ fn copy_completion_options(b: Buf) {
 
 /// Soft tab stops, comments, formatting, C/Lisp indenting and syntax.
 fn copy_text_options(b: Buf) {
-    b.set_b_p_sts(p_sts());
-    copy_sctx(b, BUF_OPT_SOFTTABSTOP);
+    copy_global! { b;
+        set_b_p_sts = p_sts, BUF_OPT_SOFTTABSTOP;
+        set_b_p_si = p_si, BUF_OPT_SMARTINDENT;
+        set_b_p_ci = p_ci, BUF_OPT_COPYINDENT;
+        set_b_p_cin = p_cin, BUF_OPT_CINDENT;
+        set_b_p_pi = p_pi, BUF_OPT_PRESERVEINDENT;
+        set_b_p_lisp = p_lisp, BUF_OPT_LISP;
+        set_b_p_smc = p_smc, BUF_OPT_SYNMAXCOL;
+    }
+    copy_global! { b;
+        text b_p_vsts = p_vsts, BUF_OPT_VARSOFTTABSTOP;
+        text b_p_com = p_com, BUF_OPT_COMMENTS;
+        text b_p_cms = p_cms, BUF_OPT_COMMENTSTRING;
+        text b_p_fo = p_fo, BUF_OPT_FORMATOPTIONS;
+        text b_p_flp = p_flp, BUF_OPT_FORMATLISTPAT;
+        text b_p_nf = p_nf, BUF_OPT_NRFORMATS;
+        text b_p_mps = p_mps, BUF_OPT_MATCHPAIRS;
+        text b_p_cink = p_cink, BUF_OPT_CINKEYS;
+        text b_p_cino = p_cino, BUF_OPT_CINOPTIONS;
+        text b_p_cinsd = p_cinsd, BUF_OPT_CINSCOPEDECLS;
+        text b_p_lop = p_lop, BUF_OPT_LISPOPTIONS;
+        text b_p_cinw = p_cinw, BUF_OPT_CINWORDS;
+    }
     b.set_b_p_sts_nopaste(paste_saved(|saved| saved.sts));
-    b.edit().b_p_vsts = p_vsts(dup);
-    copy_sctx(b, BUF_OPT_VARSOFTTABSTOP);
     let value = if P_VSTS.is_unset() {
         None
     } else {
@@ -441,125 +331,57 @@ fn copy_text_options(b: Buf) {
     b.edit().b_p_vsts_array = value;
     b.edit().b_p_vsts_nopaste = paste_saved_vsts();
 
-    b.edit().b_p_com = p_com(dup);
-    copy_sctx(b, BUF_OPT_COMMENTS);
-    b.edit().b_p_cms = p_cms(dup);
-    copy_sctx(b, BUF_OPT_COMMENTSTRING);
-    b.edit().b_p_fo = p_fo(dup);
-    copy_sctx(b, BUF_OPT_FORMATOPTIONS);
-    b.edit().b_p_flp = p_flp(dup);
-    copy_sctx(b, BUF_OPT_FORMATLISTPAT);
-    b.edit().b_p_nf = p_nf(dup);
-    copy_sctx(b, BUF_OPT_NRFORMATS);
-    b.edit().b_p_mps = p_mps(dup);
-    copy_sctx(b, BUF_OPT_MATCHPAIRS);
-    b.set_b_p_si(p_si());
-    copy_sctx(b, BUF_OPT_SMARTINDENT);
     b.set_b_p_channel(0 as OptInt);
-    b.set_b_p_ci(p_ci());
-    copy_sctx(b, BUF_OPT_COPYINDENT);
-    b.set_b_p_cin(p_cin());
-    copy_sctx(b, BUF_OPT_CINDENT);
-    b.edit().b_p_cink = p_cink(dup);
-    copy_sctx(b, BUF_OPT_CINKEYS);
-    b.edit().b_p_cino = p_cino(dup);
-    copy_sctx(b, BUF_OPT_CINOPTIONS);
-    b.edit().b_p_cinsd = p_cinsd(dup);
-    copy_sctx(b, BUF_OPT_CINSCOPEDECLS);
-    b.edit().b_p_lop = p_lop(dup);
-    copy_sctx(b, BUF_OPT_LISPOPTIONS);
-    // 'filetype' and 'syntax' start empty: the autocommands that
-    // set them have not run for this buffer yet.
-    b.edit().b_p_ft = None;
-    b.set_b_p_pi(p_pi());
-    copy_sctx(b, BUF_OPT_PRESERVEINDENT);
-    b.edit().b_p_cinw = p_cinw(dup);
-    copy_sctx(b, BUF_OPT_CINWORDS);
-    b.set_b_p_lisp(p_lisp());
-    copy_sctx(b, BUF_OPT_LISP);
-    b.edit().b_p_syn = None;
-    b.set_b_p_smc(p_smc());
-    copy_sctx(b, BUF_OPT_SYNMAXCOL);
 }
 
 /// The spell checking options, with the capital-check pattern compiled.
 fn copy_spell_options(b: Buf) {
-    b.edit().b_s.b_syn_isk = None;
-    b.edit().b_s.spell.b_p_spc = p_spc(dup);
-    copy_sctx(b, BUF_OPT_SPELLCAPCHECK);
+    copy_global! { b;
+        text b_s.spell.b_p_spc = p_spc, BUF_OPT_SPELLCAPCHECK;
+        text b_s.spell.b_p_spf = p_spf, BUF_OPT_SPELLFILE;
+        text b_s.spell.b_p_spl = p_spl, BUF_OPT_SPELLLANG;
+        text b_s.spell.b_p_spo = p_spo, BUF_OPT_SPELLOPTIONS;
+    }
     let _ = compile_cap_prog(b.syntax());
-    b.edit().b_s.spell.b_p_spf = p_spf(dup);
-    copy_sctx(b, BUF_OPT_SPELLFILE);
-    b.edit().b_s.spell.b_p_spl = p_spl(dup);
-    copy_sctx(b, BUF_OPT_SPELLLANG);
-    b.edit().b_s.spell.b_p_spo = p_spo(dup);
-    copy_sctx(b, BUF_OPT_SPELLOPTIONS);
     b.edit().b_s.spell.set_options(SPO_FLAGS.get());
 }
 
 /// The indent and format expressions, suffixes and the keymap with its
 /// input-method states.
 fn copy_expression_options(b: Buf) {
+    copy_global! { b;
+        set_b_p_iminsert = p_iminsert, BUF_OPT_IMINSERT;
+        set_b_p_imsearch = p_imsearch, BUF_OPT_IMSEARCH;
+    }
+    copy_global! { b;
+        text b_p_indk = p_indk, BUF_OPT_INDENTKEYS;
+        text b_p_sua = p_sua, BUF_OPT_SUFFIXESADD;
+        text b_p_keymap = p_keymap, BUF_OPT_KEYMAP;
+    }
     install_buf_callback(b.edit().map(|b| &mut b.b_p_inde), Some(P_INDE.get()));
     copy_sctx(b, BUF_OPT_INDENTEXPR);
     b.edit().b_p_inde_flags = global_insecure_word(BUF_OPT_INDENTEXPR);
-    b.edit().b_p_indk = p_indk(dup);
-    copy_sctx(b, BUF_OPT_INDENTKEYS);
-    b.edit().b_p_fp = None;
     install_buf_callback(b.edit().map(|b| &mut b.b_p_fex), Some(P_FEX.get()));
     copy_sctx(b, BUF_OPT_FORMATEXPR);
     b.edit().b_p_fex_flags = global_insecure_word(BUF_OPT_FORMATEXPR);
-    b.edit().b_p_sua = p_sua(dup);
-    copy_sctx(b, BUF_OPT_SUFFIXESADD);
-    b.edit().b_p_keymap = p_keymap(dup);
-    copy_sctx(b, BUF_OPT_KEYMAP);
     b.set_b_kmap_state(b.b_kmap_state() | KEYMAP_INIT);
-    b.set_b_p_iminsert(p_iminsert());
-    copy_sctx(b, BUF_OPT_IMINSERT);
-    b.set_b_p_imsearch(p_imsearch());
-    copy_sctx(b, BUF_OPT_IMSEARCH);
 }
 
-/// The global-local options, left to read through to the global value,
-/// and the last buffer-local strings.
-fn unset_global_local_options(b: Buf) {
-    // The global-local options start unset, reading through to the
-    // global value.
-    b.set_b_p_ac(None);
-    b.set_b_p_ar(None);
-    b.set_b_p_fs(None);
-    b.set_b_p_ul(OptInt::from(NO_LOCAL_UNDOLEVEL));
-    b.edit().b_p_bkc = None;
-    b.edit().b_p_gefm = None;
-    b.edit().b_p_gp = None;
-    b.edit().b_p_mp = None;
-    b.edit().b_p_efm = None;
-    b.edit().b_p_ep = None;
-    install_buf_callback(b.edit().map(|b| &mut b.b_p_ffu), None);
-    b.edit().b_p_kp = None;
-    b.edit().b_p_path = None;
-    b.edit().b_p_tags = None;
-    b.edit().b_p_tc = None;
-    b.edit().b_p_def = None;
-    b.edit().b_p_inc = None;
-    b.edit().b_p_cot = None;
-    b.edit().b_p_dict = None;
-    b.edit().b_p_dia = None;
-    b.edit().b_p_tsr = None;
-    install_buf_callback(b.edit().map(|b| &mut b.b_p_tsrfu), None);
-    b.edit().b_p_lw = None;
-    b.edit().b_p_menc = None;
+/// The flag words the global-local options cached, whose values
+/// [`free_buf_options`] unset, and the last buffer-local options.
+fn copy_remaining_options(b: Buf) {
+    copy_global! { b;
+        set_b_p_udf = p_udf, BUF_OPT_UNDOFILE;
+    }
+    copy_global! { b;
+        text b_p_qe = p_qe, BUF_OPT_QUOTEESCAPE;
+    }
     b.set_b_bkc_flags(0 as c_uint);
     b.set_b_tc_flags(0 as c_uint);
     b.set_b_cot_flags(0 as c_uint);
-    // 'includeexpr' is buffer-local only, not global-local.
     install_buf_callback(b.edit().map(|b| &mut b.b_p_inex), Some(P_INEX.get()));
     copy_sctx(b, BUF_OPT_INCLUDEEXPR);
     b.edit().b_p_inex_flags = global_insecure_word(BUF_OPT_INCLUDEEXPR);
-    b.edit().b_p_qe = p_qe(dup);
-    copy_sctx(b, BUF_OPT_QUOTEESCAPE);
-    b.set_b_p_udf(p_udf());
-    copy_sctx(b, BUF_OPT_UNDOFILE);
 }
 
 /// 'iskeyword', the tab stops, 'buftype' and 'modifiable', which a help
@@ -573,12 +395,14 @@ fn copy_help_sensitive_options(b: Buf, dont_do_help: bool, save_p_isk: Option<XS
         b.edit().b_p_vts_array = value;
         return false;
     }
-    b.edit().b_p_isk = p_isk(dup);
-    copy_sctx(b, BUF_OPT_ISKEYWORD);
-    b.set_b_p_ts(p_ts());
-    copy_sctx(b, BUF_OPT_TABSTOP);
-    b.edit().b_p_vts = p_vts(dup);
-    copy_sctx(b, BUF_OPT_VARTABSTOP);
+    copy_global! { b;
+        set_b_p_ts = p_ts, BUF_OPT_TABSTOP;
+        set_b_p_ma = p_ma, BUF_OPT_MODIFIABLE;
+    }
+    copy_global! { b;
+        text b_p_isk = p_isk, BUF_OPT_ISKEYWORD;
+        text b_p_vts = p_vts, BUF_OPT_VARTABSTOP;
+    }
     let value = vts_array(b);
     b.edit().b_p_vts_array = value;
     b.set_b_help(false);
@@ -587,8 +411,6 @@ fn copy_help_sensitive_options(b: Buf, dont_do_help: bool, save_p_isk: Option<XS
     if b.read().b_p_bt.bytes().first() == Some(&b'h') {
         b.edit().b_p_bt = None;
     }
-    b.set_b_p_ma(p_ma());
-    copy_sctx(b, BUF_OPT_MODIFIABLE);
     true
 }
 

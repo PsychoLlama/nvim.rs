@@ -16,6 +16,7 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::fire;
 use crate::buffer_updates::reset_subscribers;
 use crate::cstr;
+use crate::optionstr::{BUF_CALLBACK_OPTIONS, BUF_FILE_OPTIONS, BUF_STRING_OPTIONS};
 use crate::window::SplitFlags;
 use core::ffi::{CStr, c_int};
 
@@ -385,78 +386,27 @@ pub fn curbuf_reusable() -> bool {
 // ---------------------------------------------------------------------------
 // Freeing one's options
 
-/// Free the memory for a buffer's options. `free_p_ff` frees `'fileformat'`,
-/// `'buftype'` and `'fileencoding'` too.
+/// Free the memory for a buffer's options, leaving every string unset and
+/// every global-local option following the global value. `free_p_ff` frees
+/// [`BUF_FILE_OPTIONS`] too.
 pub fn free_buf_options(buffer: Buf, free_p_ff: bool) {
-    if free_p_ff {
-        buffer.edit().b_p_fenc = None;
-        buffer.edit().b_p_ff = None;
-        buffer.edit().b_p_bh = None;
-        buffer.edit().b_p_bt = None;
+    for field in BUF_STRING_OPTIONS {
+        if free_p_ff || !BUF_FILE_OPTIONS.contains(&field) {
+            *field.of(&mut buffer.edit()) = None;
+        }
     }
-    buffer.edit().b_p_def = None;
-    buffer.edit().b_p_inc = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_inex), None);
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_inde), None);
-    buffer.edit().b_p_indk = None;
-    buffer.edit().b_p_fp = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_fex), None);
-    buffer.edit().b_p_kp = None;
-    buffer.edit().b_p_mps = None;
-    buffer.edit().b_p_fo = None;
-    buffer.edit().b_p_flp = None;
-    buffer.edit().b_p_isk = None;
-    buffer.edit().b_p_vsts = None;
-    buffer.edit().b_p_vsts_nopaste = None;
-    buffer.edit().b_p_vsts_array = None;
-    buffer.edit().b_p_vts = None;
-    buffer.edit().b_p_vts_array = None;
-    buffer.edit().b_p_keymap = None;
-    buffer.edit().b_kmap_ga = Vec::new();
-    buffer.edit().b_p_com = None;
-    buffer.edit().b_p_cms = None;
-    buffer.edit().b_p_nf = None;
-    buffer.edit().b_p_syn = None;
-    buffer.edit().b_s.b_syn_isk = None;
-    buffer.edit().b_s.spell.b_p_spc = None;
-    buffer.edit().b_s.spell.b_p_spf = None;
-    buffer.edit().b_s.spell.b_cap_prog = None;
-    buffer.edit().b_s.spell.b_p_spl = None;
-    buffer.edit().b_s.spell.b_p_spo = None;
-    buffer.edit().b_p_sua = None;
-    buffer.edit().b_p_ft = None;
-    buffer.edit().b_p_cink = None;
-    buffer.edit().b_p_cino = None;
-    buffer.edit().b_p_lop = None;
-    buffer.edit().b_p_cinsd = None;
-    buffer.edit().b_p_cinw = None;
-    buffer.edit().b_p_cot = None;
-    buffer.edit().b_p_cpt = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_cfu), None);
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_ofu), None);
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_tsrfu), None);
+    for field in BUF_CALLBACK_OPTIONS {
+        install_buf_callback(buffer.edit().map(|b| field.of(b)), None);
+    }
     clear_buffer_cpt_callbacks(buffer);
-    buffer.edit().b_p_gefm = None;
-    buffer.edit().b_p_gp = None;
-    buffer.edit().b_p_mp = None;
-    buffer.edit().b_p_efm = None;
-    buffer.edit().b_p_ep = None;
-    buffer.edit().b_p_path = None;
-    buffer.edit().b_p_tags = None;
-    buffer.edit().b_p_tc = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_tfu), None);
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_ffu), None);
-    buffer.edit().b_p_dict = None;
-    buffer.edit().b_p_dia = None;
-    buffer.edit().b_p_tsr = None;
-    buffer.edit().b_p_qe = None;
+    buffer.edit().b_p_vsts_array = None;
+    buffer.edit().b_p_vts_array = None;
+    buffer.edit().b_kmap_ga = Vec::new();
+    buffer.edit().b_s.spell.b_cap_prog = None;
     buffer.set_b_p_ac(None);
     buffer.set_b_p_ar(None);
     buffer.set_b_p_fs(None);
     buffer.set_b_p_ul(OptInt::from(NO_LOCAL_UNDOLEVEL));
-    buffer.edit().b_p_lw = None;
-    buffer.edit().b_p_bkc = None;
-    buffer.edit().b_p_menc = None;
 }
 
 // ---------------------------------------------------------------------------
@@ -776,7 +726,6 @@ pub(crate) fn sort_by_last_used<T: LastUsed + Copy>(items: &mut [T]) {
 mod tests {
     use super::*;
     use crate::global_cell::editor_state_lock;
-    use crate::optionstr::BUF_STRING_OPTIONS;
     use crate::window::{bare_window, free_bare_window};
 
     /// The zeroed allocators write every field whose all-zero bytes are not

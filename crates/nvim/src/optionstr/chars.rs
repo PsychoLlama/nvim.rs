@@ -43,13 +43,14 @@ use crate::drawscreen::{UPD_NOT_VALID, redraw_all_later};
 use crate::mbyte::c_cluster_schar;
 use crate::message::{E_INVARG, E_LEADTAB_REQUIRES_TAB};
 use crate::narrow::number_as_int;
+use crate::option::WinOpt;
 use crate::option::defs::{OptError, OptSet, OptionSetFlags};
 use crate::option::vars::{P_FCS, P_LCS};
 use crate::option::{StrVar, option_var};
 use crate::options::OPT_LISTCHARS as kOptListcharsIdx;
 use crate::optionstr::CharsOption;
 use crate::os::libc::int64_t;
-use crate::types::{FcsChars, LcsChars, ScreenChar, WinOpt};
+use crate::types::{FcsChars, LcsChars, ScreenChar};
 use crate::winlayer;
 use i18n::gettext;
 

@@ -19,6 +19,7 @@ use crate::formatted;
 use crate::mbyte::Codepoint;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_cstr;
+use crate::types::Callback;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 use i18n::tr;
@@ -160,6 +161,28 @@ pub const BUF_STRING_OPTIONS: [Field<Buffer, Option<XString>>; 50] = [
     field!(Buffer, b_s.spell.b_p_spl),
     field!(Buffer, b_s.spell.b_p_spo),
     field!(Buffer, b_s.b_syn_isk),
+];
+
+/// The [`BUF_STRING_OPTIONS`] that say what the buffer's file is, which an
+/// initialized buffer keeps when it takes over the global values.
+pub(crate) const BUF_FILE_OPTIONS: [Field<Buffer, Option<XString>>; 4] = [
+    field!(Buffer, b_p_fenc),
+    field!(Buffer, b_p_ff),
+    field!(Buffer, b_p_bh),
+    field!(Buffer, b_p_bt),
+];
+
+/// Every option a buffer holds as a function to call. 'complete' has a list
+/// of them, which is its own business.
+pub(crate) const BUF_CALLBACK_OPTIONS: [Field<Buffer, Callback>; 8] = [
+    field!(Buffer, b_p_cfu),
+    field!(Buffer, b_p_fex),
+    field!(Buffer, b_p_ffu),
+    field!(Buffer, b_p_inde),
+    field!(Buffer, b_p_inex),
+    field!(Buffer, b_p_ofu),
+    field!(Buffer, b_p_tfu),
+    field!(Buffer, b_p_tsrfu),
 ];
 
 /// Rebuild what a buffer derives from its string options.

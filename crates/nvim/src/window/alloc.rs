@@ -38,13 +38,11 @@ use crate::grid::OwnedGrid;
 use crate::grid::grid_assign_handle;
 use crate::mark::free_jumplist;
 use crate::r#match::clear_matches;
-use crate::option::clear_winopt;
+use crate::option::WinOpt;
 use crate::option::vars::p_ch;
 use crate::registry::id_set;
 use crate::tag::tagstack_clear_entry;
-use crate::types::{
-    Failed, Handle, Integer, LineNr, OptInt, VAR_SCOPE, WinConfig, WinInfo, WinOpt,
-};
+use crate::types::{Failed, Handle, Integer, LineNr, OptInt, VAR_SCOPE, WinConfig, WinInfo};
 use crate::ui::state::UI_MULTIGRID;
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::{ui_call_grid_destroy, ui_has};
@@ -293,8 +291,8 @@ pub(crate) fn bare_window() -> Win {
 /// it: the window is freed as a block, which drops none of its fields.
 #[cfg(test)]
 pub(crate) fn free_bare_window(win: Win) {
-    clear_winopt(&mut win.edit().w_onebuf_opt);
-    clear_winopt(&mut win.edit().w_allbuf_opt);
+    win.edit().w_onebuf_opt.clear();
+    win.edit().w_allbuf_opt.clear();
     win.release_grid();
     drop(forget_window(win).expect("a bare window is registered"));
 }
@@ -456,7 +454,7 @@ fn win_tabpage(win: Win) -> Option<TabPage> {
 /// saved with it -- before the entry itself is dropped.
 pub fn free_wininfo(entry: &mut WinInfo) {
     if entry.wi_optset {
-        clear_winopt(&mut entry.wi_opt);
+        entry.wi_opt.clear();
         entry.wi_folds = ::folds::Folds::new();
     }
 }
@@ -471,8 +469,8 @@ pub(crate) fn win_free(window: Win, tabpage: Option<TabPage>) {
     // rather than `drop_in_place`: what is left is a valid empty set, which
     // the deferred-free path may still be handed.
     drop(core::mem::take(&mut window.edit().w_ns_set));
-    clear_winopt(&mut window.edit().w_onebuf_opt);
-    clear_winopt(&mut window.edit().w_allbuf_opt);
+    window.edit().w_onebuf_opt.clear();
+    window.edit().w_allbuf_opt.clear();
     // Like the set above: the block is freed without its destructors.
     window.edit().w_p_lcs_chars.multispace = None;
     window.edit().w_p_lcs_chars.leadmultispace = None;
@@ -558,7 +556,7 @@ fn forget_wininfo(buffer: Buf, window: Win) {
     entry.wi_win = None;
     // Discard saved options if the style is minimal.
     if window.config_style() == WIN_STYLE_MINIMAL && entry.wi_optset {
-        clear_winopt(&mut entry.wi_opt);
+        entry.wi_opt.clear();
         entry.wi_folds = ::folds::Folds::new();
         entry.wi_optset = false;
     }

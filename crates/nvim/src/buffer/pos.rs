@@ -21,8 +21,8 @@ use crate::winlayer::WinId;
 use crate::fold::clear_folding;
 use crate::mark::defs::{FileMark, FileMarkView};
 use crate::mark::mark_view_make;
+use crate::option::didset_window_options;
 use crate::option::vars::p_fdls;
-use crate::option::{clear_winopt, copy_winopt, didset_window_options};
 use crate::pos::MAXLNUM;
 use crate::types::{ColNr, LineNr, OptInt, Pos, Timestamp, WinInfo};
 use crate::winfloat::win_set_minimal_style;
@@ -64,7 +64,7 @@ pub fn buflist_setfpos(
         Some(i) => {
             let mut entry = buffer.edit().b_wininfo.remove(i);
             if copy_options && entry.wi_optset {
-                clear_winopt(&mut entry.wi_opt);
+                entry.wi_opt.clear();
                 entry.wi_folds = ::folds::Folds::new();
             }
             entry
@@ -83,7 +83,7 @@ pub fn buflist_setfpos(
     }
     if copy_options && let Some(win) = win {
         // Save the window-specific option values.
-        copy_winopt(&win.read().w_onebuf_opt, &mut entry.wi_opt);
+        entry.wi_opt.copy_from(&win.read().w_onebuf_opt);
         entry.wi_fold_manual = win.w_fold_manual();
         entry.wi_folds = win.read().w_folds.clone();
         entry.wi_optset = true;
@@ -140,7 +140,7 @@ fn find_wininfo(buffer: Buf, need_options: bool, skip_diff_buffer: bool) -> Opti
 /// that, to the window's own global values.
 pub fn get_winopts(buffer: Buf) {
     let cur = Win::current();
-    clear_winopt(&mut cur.edit().w_onebuf_opt);
+    cur.edit().w_onebuf_opt.clear();
     clear_folding(cur);
 
     let found = find_wininfo(buffer, true, true);
@@ -156,7 +156,7 @@ pub fn get_winopts(buffer: Buf) {
                 && wp.w_buffer() == buffer
                 && wp.read().w_config.style != WIN_STYLE_MINIMAL =>
         {
-            copy_winopt(&wp.read().w_onebuf_opt, &mut cur.edit().w_onebuf_opt);
+            cur.edit().w_onebuf_opt.copy_from(&wp.read().w_onebuf_opt);
             cur.set_w_fold_manual(wp.w_fold_manual());
             cur.set_w_foldinvalid(true);
             cur.edit().w_folds = wp.read().w_folds.clone();
@@ -165,7 +165,7 @@ pub fn get_winopts(buffer: Buf) {
             if entry.wi_optset
                 && win.is_none_or(|wp| wp == cur || wp.config_style() != WIN_STYLE_MINIMAL) =>
         {
-            copy_winopt(&entry.wi_opt, &mut cur.edit().w_onebuf_opt);
+            cur.edit().w_onebuf_opt.copy_from(&entry.wi_opt);
             cur.set_w_fold_manual(entry.wi_fold_manual);
             cur.set_w_foldinvalid(true);
             cur.edit().w_folds = entry.wi_folds.clone();
@@ -173,7 +173,7 @@ pub fn get_winopts(buffer: Buf) {
         _ => {
             let mut edit = cur.edit();
             let window = &mut *edit;
-            copy_winopt(&window.w_allbuf_opt, &mut window.w_onebuf_opt);
+            window.w_onebuf_opt.copy_from(&window.w_allbuf_opt);
             drop(edit);
         }
     }

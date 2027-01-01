@@ -64,6 +64,7 @@ mod tests;
 mod validate;
 mod value;
 pub mod vars;
+mod winopt;
 
 pub(crate) use self::check::*;
 pub(crate) use self::context::*;
@@ -84,6 +85,7 @@ pub(crate) use self::state::*;
 pub(crate) use self::stropt::*;
 pub(crate) use self::validate::*;
 pub(crate) use self::value::*;
+pub use self::winopt::WinOpt;
 /// What the generated table's `flags` column can say about an option.
 pub(crate) type OptFlags = c_uint;
 /// A callback option holding a Vimscript expression ('foldexpr').

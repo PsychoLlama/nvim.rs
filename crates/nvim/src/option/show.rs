@@ -41,6 +41,7 @@ use crate::memory::XString;
 use crate::message::state::INFO_MESSAGE;
 use crate::message::{msg_advance, msg_display, msg_ext_set_kind, msg_str, msg_title};
 use crate::mouse::setmouse;
+use crate::option::WinOpt;
 use crate::option::defs::{OptIndex, OptVal, OptionSetFlags};
 use crate::options::{
     OPT_ALEPH, OPT_COUNT, OPT_FILETYPE, OPT_FOLDENABLE, OPT_FOLDEXPR, OPT_FOLDIGNORE,
@@ -51,7 +52,7 @@ use crate::os::input::os_breakcheck;
 use crate::os::libc::uint32_t;
 use crate::path::MAXPATHL;
 use crate::startup::SILENT_MODE;
-use crate::types::{ApiString, OptInt, WinOpt};
+use crate::types::{ApiString, OptInt};
 use crate::ui::state::COLUMNS;
 use crate::ui::ui_call_option_set;
 use crate::undo::curbuf_is_changed;
