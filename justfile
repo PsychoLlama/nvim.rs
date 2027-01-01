@@ -311,6 +311,13 @@ apigen *args:
 keycodes-lua *args:
   @scripts/gen-keycodes-lua.py {{ args }}
 
+# Regenerate the option, builtin function and v: variable reference
+# (runtime/doc/{options,vimfn,vvars}.txt and the LuaLS types beside it) from
+# the descriptions in crates/nvim/src/*.lua. Runs under the built nvim.
+# `--check` fails on drift.
+eval-docs *args: build
+  @scripts/gen-eval-docs.sh {{ args }}
+
 # Refuse a commit carrying generated output instead of source: a path that is
 # gitignored yet staged anyway (i.e. force-added), a blob over 512 KB at a path
 # that wasn't already that large, or more than 4 MB of newly added files in one
@@ -377,7 +384,7 @@ ratchet *args:
 # fixed point that the pre-commit hook can't move.
 #
 # Args are forwarded to the ratchet and lint, e.g. `just refresh --allow-growth`.
-refresh *args: apigen keycodes-lua fmt abi-ledger visibility-ledger (ratchet args) (lint args)
+refresh *args: apigen keycodes-lua eval-docs fmt abi-ledger visibility-ledger (ratchet args) (lint args)
   @treefmt --no-cache --fail-on-change --quiet
 
 # This is the gate CI runs on every push. It deliberately skips the slow
@@ -401,4 +408,4 @@ refresh *args: apigen keycodes-lua fmt abi-ledger visibility-ledger (ratchet arg
 # stays listed on its own so the seconds-long generator lint still runs before
 # anything expensive; just runs a recipe once per invocation, so naming it
 # twice costs nothing.
-minimal-ci: fmt-check (apigen "--check") (keycodes-lua "--check") (abi-ledger "--check") (visibility-ledger "--check") (ratchet "--check") lint-tools build build-release cargo-test lint doc
+minimal-ci: fmt-check (apigen "--check") (keycodes-lua "--check") (abi-ledger "--check") (visibility-ledger "--check") (ratchet "--check") lint-tools build (eval-docs "--check") build-release cargo-test lint doc

@@ -46,6 +46,7 @@
 
 - `tools/apigen` lives outside the workspace; `just lint-tools` clippies it at `-D warnings` (baseline: zero) and `just fmt-check` already reaches it.
 - Never hand-edit generated output. `just apigen` rewrites it; its `--check` form fails on drift and runs in `just minimal-ci`.
+- `:help` for options, builtin functions and `v:` variables (`runtime/doc/{options,vimfn,vvars}.txt`) and their LuaLS types (`runtime/lua/vim/_meta/`) are generated from `crates/nvim/src/{options,eval,vvars}.lua`: edit the `desc` there and run `just eval-docs` (part of `just refresh`; `--check` runs in `minimal-ci`).
 
 # Sweeps
 
