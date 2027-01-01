@@ -15,6 +15,7 @@ use crate::charset::skip;
 use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
 use crate::extmark::extmark_adjust;
+use crate::mark::LineShift;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
@@ -363,11 +364,10 @@ fn diffgetput(
             }
             let generation = tp.diff_shape();
 
-            let last = lnum + count - 1;
-            let max = MAXLNUM.get();
             let amount = added;
+            let shift = LineShift::replace(lnum, count, added);
             if added != 0 {
-                mark_adjust(lnum, last, max, amount, EXTMARK_NOOP);
+                mark_adjust(shift, EXTMARK_NOOP);
                 if Win::current().cursor().lnum() >= lnum {
                     if Win::current().cursor().lnum() >= lnum + count {
                         let moved = Win::current().cursor().lnum() + amount;
@@ -380,7 +380,7 @@ fn diffgetput(
                 }
             }
             let cb = Buf::current();
-            extmark_adjust(cb, lnum, last, max, amount, EXTMARK_UNDO);
+            extmark_adjust(cb, shift, EXTMARK_UNDO);
             changed_lines(cb, lnum, ColNr::ZERO, lnum + count, amount, true);
             if let Some(lines) = &freed_ranges {
                 diff_fold_update(lines, len_as_int(idx_to));

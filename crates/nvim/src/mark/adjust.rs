@@ -29,12 +29,13 @@ use crate::extmark::ExtmarkOp;
 use crate::extmark::extmark_adjust;
 use crate::fold::fold_mark_adjust;
 use crate::mark::defs::MarkAdjustMode;
-use crate::pos::{MAXLNUM, equalpos};
+use crate::pos::equalpos;
 use crate::state::mode::SAVED_CURSOR;
 use crate::types::{Buffer, ColNr, Handle};
 use crate::winlayer::{Buf, Win, tab_windows, windows};
 use core::ffi::{c_int, c_uint};
 
+use super::shift::{Inside, LineShift};
 use super::store::slot;
 use super::*;
 use crate::types::CmdModFlags;
@@ -48,60 +49,30 @@ const INIT_POS: Pos = Pos {
 };
 
 /// `mark.c`'s `ONE_ADJUST` family: the line-number rewrite every mark store
-/// gets when lines are inserted, deleted or moved. Marks in `line1..=line2`
-/// move by `amount`; `amount == MAXLNUM` means those lines are gone. Marks
-/// past `line2` move by `amount_after`.
-#[derive(Copy, Clone, Debug)]
-struct LineShift {
-    line1: LineNr,
-    line2: LineNr,
-    amount: i32,
-    amount_after: i32,
-}
-
+/// gets when lines are inserted, deleted or moved.
 impl LineShift {
     /// `ONE_ADJUST`: a deleted mark is invalidated.
     #[inline(always)]
     fn line(self, lnum: &mut LineNr) {
-        if *lnum >= self.line1 && *lnum <= self.line2 {
-            *lnum = if self.amount == MAXLNUM.get() {
-                LineNr::ZERO
-            } else {
-                *lnum + self.amount
-            };
-        } else if self.amount_after != 0 && *lnum > self.line2 {
-            *lnum += self.amount_after;
-        }
+        *lnum = self.apply(*lnum).unwrap_or(LineNr::ZERO);
     }
 
     /// `ONE_ADJUST_NODEL`: a deleted mark lands on the first deleted line
     /// rather than being invalidated.
     #[inline(always)]
     fn line_nodel(self, lnum: &mut LineNr) {
-        if *lnum >= self.line1 && *lnum <= self.line2 {
-            *lnum = if self.amount == MAXLNUM.get() {
-                self.line1
-            } else {
-                *lnum + self.amount
-            };
-        } else if self.amount_after != 0 && *lnum > self.line2 {
-            *lnum += self.amount_after;
-        }
+        *lnum = self.apply(*lnum).unwrap_or(self.first);
     }
 
     /// `ONE_ADJUST_CURSOR`: a cursor inside the deleted range moves to the
     /// start of the line before it.
     #[inline(always)]
     fn cursor(self, posp: &mut Pos) {
-        if posp.lnum >= self.line1 && posp.lnum <= self.line2 {
-            if self.amount == MAXLNUM.get() {
-                posp.lnum = (self.line1 - 1).max(LineNr::ONE);
-                posp.col = ColNr::ZERO;
-            } else {
-                posp.lnum += self.amount;
-            }
-        } else if self.amount_after != 0 && posp.lnum > self.line2 {
-            posp.lnum += self.amount_after;
+        if let Some(lnum) = self.apply(posp.lnum) {
+            posp.lnum = lnum;
+        } else {
+            posp.lnum = (self.first - 1).max(LineNr::ONE);
+            posp.col = ColNr::ZERO;
         }
     }
 
@@ -170,76 +141,35 @@ impl ColShift {
     }
 }
 
-/// Adjust marks between "line1" and "line2" (inclusive) to move "amount" lines.
+/// Move the marks of the current buffer as `shift` says its lines moved.
 /// Must be called before changed_*(), appended_lines() or deleted_lines().
 /// May be called before or after changing the text.
-/// When deleting lines "line1" to "line2", use an "amount" of MAXLNUM: The
-/// marks within this range are made invalid.
-/// If "amount_after" is non-zero adjust marks after "line2".
-/// Example: Delete lines 34 and 35: mark_adjust(34, 35, MAXLNUM, -2);
-/// Example: Insert two lines below 55: mark_adjust(56, MAXLNUM, 2, 0);
-/// or: mark_adjust(56, 55, MAXLNUM, 2);
-pub fn mark_adjust(line1: LineNr, line2: LineNr, amount: i32, amount_after: i32, op: ExtmarkOp) {
-    mark_adjust_buf(
-        Buf::current(),
-        line1,
-        line2,
-        amount,
-        amount_after,
-        true,
-        MARK_ADJUST_NORMAL,
-        op,
-    );
+pub(crate) fn mark_adjust(shift: LineShift, op: ExtmarkOp) {
+    mark_adjust_buf(Buf::current(), shift, true, MARK_ADJUST_NORMAL, op);
 }
 
 /// mark_adjust_nofold() does the same as mark_adjust() but without adjusting
 /// folds in any way. Folds must be adjusted manually by the caller.
 /// This is only useful when folds need to be moved in a way different to
-/// calling fold_mark_adjust() with arguments line1, line2, amount, amount_after,
-/// for an example of why this may be necessary, see do_move().
-pub fn mark_adjust_nofold(
-    line1: LineNr,
-    line2: LineNr,
-    amount: i32,
-    amount_after: i32,
-    op: ExtmarkOp,
-) {
-    mark_adjust_buf(
-        Buf::current(),
-        line1,
-        line2,
-        amount,
-        amount_after,
-        false,
-        MARK_ADJUST_NORMAL,
-        op,
-    );
+/// calling fold_mark_adjust() with the same `shift`, for an example of why
+/// this may be necessary, see do_move().
+pub(crate) fn mark_adjust_nofold(shift: LineShift, op: ExtmarkOp) {
+    mark_adjust_buf(Buf::current(), shift, false, MARK_ADJUST_NORMAL, op);
 }
 
-pub fn mark_adjust_buf(
+pub(crate) fn mark_adjust_buf(
     buffer: Buf,
-    line1: LineNr,
-    line2: LineNr,
-    amount: i32,
-    amount_after: i32,
+    shift: LineShift,
     adjust_folds: bool,
     mode: MarkAdjustMode,
     op: ExtmarkOp,
 ) {
-    // An empty range with nothing to shift after it is the no-op the callers
-    // rely on: `mark_adjust(56, 55, ...)` with `amount_after == 0` reaches
-    // here from every unchanged splice.
-    if line2 < line1 && amount_after == 0 {
+    // Every unchanged splice reaches here with an empty range.
+    if shift.is_noop() {
         return;
     }
 
     let fnum = buffer.handle();
-    let shift = LineShift {
-        line1,
-        line2,
-        amount,
-        amount_after,
-    };
     let by_api = mode as c_uint == MARK_ADJUST_API as c_uint;
     let by_term = mode as c_uint == MARK_ADJUST_TERM as c_uint;
 
@@ -286,13 +216,12 @@ pub fn mark_adjust_buf(
         // The quickfix list is asked once for the buffer and then once per
         // window for that window's location list; a buffer with no surviving
         // entry in either loses the corresponding flag.
-        if !buffer.adjust_quickfix_entries(None, line1, line2, amount, amount_after) {
+        if !buffer.adjust_quickfix_entries(None, shift) {
             buffer.set_b_has_qf_entry(buffer.b_has_qf_entry() & !BUF_HAS_QF_ENTRY);
         }
         let mut found_one = false;
         for win in tab_windows() {
-            found_one |=
-                buffer.adjust_quickfix_entries(Some(win), line1, line2, amount, amount_after);
+            found_one |= buffer.adjust_quickfix_entries(Some(win), shift);
         }
         if !found_one {
             buffer.set_b_has_qf_entry(buffer.b_has_qf_entry() & !BUF_HAS_LL_ENTRY);
@@ -300,7 +229,7 @@ pub fn mark_adjust_buf(
     }
 
     if op as c_uint != EXTMARK_NOOP as c_uint {
-        extmark_adjust(buffer, line1, line2, amount, amount_after, op);
+        extmark_adjust(buffer, shift, op);
     }
 
     // The context marks and the saved cursor belong to the current window
@@ -351,21 +280,24 @@ pub fn mark_adjust_buf(
         // `fold_mark_adjust`, and upstream reads the field afresh at each of
         // these three tests.
         if by_api || follows(win, by_term, buffer) {
-            if win.w_topline() >= line1 && win.w_topline() <= line2 {
-                if amount == MAXLNUM.get() {
+            let LineShift { first, last, .. } = shift;
+            if shift.covers(win.w_topline()) {
+                match shift.inside {
                     // An API splice that *replaces* the topline's range with
                     // at least as many lines leaves the topline where it is.
-                    if !(by_api && amount_after > line1 - line2 - 1) {
-                        win.set_w_topline((line1 - 1).max(LineNr::ONE));
+                    Inside::Deleted if by_api && shift.after > first - last - 1 => {}
+                    Inside::Deleted => win.set_w_topline((first - 1).max(LineNr::ONE)),
+                    Inside::Moved(amount) => {
+                        if win.w_topline() > first {
+                            win.set_w_topline(win.w_topline() + amount);
+                        }
                     }
-                } else if win.w_topline() > line1 {
-                    win.set_w_topline(win.w_topline() + amount);
                 }
                 win.set_w_topfill(0);
-            } else if amount_after != 0
-                && win.w_topline() > line2 + c_int::from(by_api && line2 < line1)
+            } else if shift.after != 0
+                && win.w_topline() > last + c_int::from(by_api && last < first)
             {
-                win.set_w_topline(win.w_topline() + amount_after);
+                win.set_w_topline(win.w_topline() + shift.after);
                 win.set_w_topfill(0);
             }
         }
@@ -377,11 +309,11 @@ pub fn mark_adjust_buf(
             win.set_w_cursor(cursor);
         }
         if adjust_folds {
-            fold_mark_adjust(win, line1, line2, amount, amount_after);
+            fold_mark_adjust(win, shift);
         }
     }
 
-    diff_mark_adjust(buffer, line1, line2, amount, amount_after);
+    diff_mark_adjust(buffer, shift);
 
     // The per-window remembered cursor of every window that has ever shown
     // this buffer, including ones that no longer exist.
@@ -498,21 +430,15 @@ mod tests {
     use super::*;
 
     /// `:56,57d` — delete two lines, shifting everything after them up.
-    const DELETE_56_57: LineShift = LineShift {
-        line1: LineNr::new(56),
-        line2: LineNr::new(57),
-        amount: MAXLNUM.get(),
-        amount_after: -2,
-    };
+    fn delete_56_57() -> LineShift {
+        LineShift::delete(LineNr::new(56), 2)
+    }
 
-    /// `:56 insert two lines` — the second form `mark_adjust.c` documents,
-    /// where the moved range is empty and `amount_after` does the work.
-    const INSERT_TWO_BELOW_55: LineShift = LineShift {
-        line1: LineNr::new(56),
-        line2: LineNr::new(55),
-        amount: MAXLNUM.get(),
-        amount_after: 2,
-    };
+    /// Two lines below line 55, as a range of no lines with `after` to do the
+    /// work.
+    fn insert_two_below_55() -> LineShift {
+        LineShift::replace(LineNr::new(56), 0, 2)
+    }
 
     fn at(lnum: LineNr) -> Pos {
         Pos {
@@ -525,73 +451,59 @@ mod tests {
     #[test]
     fn a_deleted_mark_is_invalidated() {
         let mut lnum = LineNr::new(57);
-        DELETE_56_57.line(&mut lnum);
+        delete_56_57().line(&mut lnum);
         assert_eq!(lnum.get(), 0);
     }
 
     #[test]
     fn a_deleted_mark_can_instead_land_on_the_first_deleted_line() {
         let mut lnum = LineNr::new(57);
-        DELETE_56_57.line_nodel(&mut lnum);
+        delete_56_57().line_nodel(&mut lnum);
         assert_eq!(lnum.get(), 56);
     }
 
     #[test]
     fn a_deleted_cursor_moves_to_the_line_above_the_range() {
         let mut pos = at(LineNr::new(57));
-        DELETE_56_57.cursor(&mut pos);
+        delete_56_57().cursor(&mut pos);
         assert_eq!((pos.lnum.get(), pos.col.get()), (55, 0));
     }
 
     /// Deleting from line 1 leaves the cursor on line 1, not line 0.
     #[test]
     fn a_cursor_in_a_range_starting_at_line_one_stays_on_line_one() {
-        let shift = LineShift {
-            line1: LineNr::ONE,
-            line2: LineNr::new(3),
-            amount: MAXLNUM.get(),
-            amount_after: -3,
-        };
+        let shift = LineShift::delete(LineNr::ONE, 3);
         let mut pos = at(LineNr::new(2));
         shift.cursor(&mut pos);
         assert_eq!((pos.lnum.get(), pos.col.get()), (1, 0));
     }
 
     #[test]
-    fn marks_past_the_range_shift_by_amount_after() {
-        for shift in [DELETE_56_57, INSERT_TWO_BELOW_55] {
+    fn marks_past_the_range_shift_by_after() {
+        for shift in [delete_56_57(), insert_two_below_55()] {
             let mut lnum = LineNr::new(100);
             shift.line(&mut lnum);
-            assert_eq!(lnum.get(), 100 + shift.amount_after);
+            assert_eq!(lnum.get(), 100 + shift.after);
 
             let mut pos = at(LineNr::new(100));
             shift.cursor(&mut pos);
-            assert_eq!(
-                (pos.lnum.get(), pos.col.get()),
-                (100 + shift.amount_after, 7)
-            );
+            assert_eq!((pos.lnum.get(), pos.col.get()), (100 + shift.after, 7));
         }
     }
 
     #[test]
     fn marks_before_the_range_are_untouched() {
-        for shift in [DELETE_56_57, INSERT_TWO_BELOW_55] {
+        for shift in [delete_56_57(), insert_two_below_55()] {
             let mut lnum = LineNr::new(10);
             shift.line(&mut lnum);
             assert_eq!(lnum.get(), 10);
         }
     }
 
-    /// An insertion names its range with `amount`, not `amount_after`, so the
-    /// marks *inside* it move.
+    /// An insertion moves the lines in its range, not those after it.
     #[test]
     fn an_insertion_moves_the_marks_it_covers() {
-        let shift = LineShift {
-            line1: LineNr::new(56),
-            line2: MAXLNUM,
-            amount: 2,
-            amount_after: 0,
-        };
+        let shift = LineShift::insert_above(LineNr::new(56), 2);
         let mut lnum = LineNr::new(60);
         shift.line(&mut lnum);
         assert_eq!(lnum.get(), 62);
@@ -604,9 +516,9 @@ mod tests {
         let mut invalidated = LineNr::new(57);
         let mut landed = LineNr::new(57);
         let mut cursor = at(LineNr::new(57));
-        DELETE_56_57.line(&mut invalidated);
-        DELETE_56_57.line_nodel(&mut landed);
-        DELETE_56_57.cursor(&mut cursor);
+        delete_56_57().line(&mut invalidated);
+        delete_56_57().line_nodel(&mut landed);
+        delete_56_57().cursor(&mut cursor);
         assert_eq!(
             (invalidated.get(), landed.get(), cursor.lnum.get()),
             (0, 56, 55)
@@ -616,9 +528,9 @@ mod tests {
         for lnum in [10, 100] {
             let (mut a, mut b, mut c) =
                 (LineNr::new(lnum), LineNr::new(lnum), at(LineNr::new(lnum)));
-            DELETE_56_57.line(&mut a);
-            DELETE_56_57.line_nodel(&mut b);
-            DELETE_56_57.cursor(&mut c);
+            delete_56_57().line(&mut a);
+            delete_56_57().line_nodel(&mut b);
+            delete_56_57().cursor(&mut c);
             assert_eq!((a, b), (c.lnum, c.lnum));
         }
     }

@@ -53,10 +53,12 @@ pub mod defs;
 mod jumplist;
 mod lookup;
 mod shada;
+mod shift;
 mod show;
 mod store;
 
-pub use adjust::{mark_adjust, mark_adjust_buf, mark_adjust_nofold, mark_col_adjust};
+pub use adjust::mark_col_adjust;
+pub(crate) use adjust::{mark_adjust, mark_adjust_buf, mark_adjust_nofold};
 pub use builtins::{get_buf_local_marks, get_global_marks};
 pub use jumplist::{
     checkpcmark, cleanup_jumplist, copy_jumplist, ex_changes, ex_clearjumps, ex_jumps,
@@ -71,6 +73,7 @@ pub(crate) use shada::{
     shada_insert_change, shada_insert_jump, shada_jumps, shada_local_mark_timestamp,
     shada_restore_last_cursor, shada_set_global_mark, shada_set_local_mark,
 };
+pub(crate) use shift::{Inside, LineShift};
 pub use show::{ex_delmarks, ex_marks, fm_getname};
 
 use store::{mark_name, slot};

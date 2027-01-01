@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::mark::{Inside, LineShift};
 use crate::mbyte::WordSet;
 use crate::semsg;
 use crate::winlayer::{Buf, BufId, TabPage, Win, tabs, windows};
@@ -230,26 +231,18 @@ pub fn diff_invalidate(buffer: Buf) {
 
 /// Adjust every tabpage's block list for an edit in `buffer`.
 ///
-/// The parameters are `mark_adjust`'s: lines `line1`..`line2` moved by
-/// `amount`, everything below by `amount_after`.
-pub fn diff_mark_adjust(buffer: Buf, line1: LineNr, line2: LineNr, amount: i32, amount_after: i32) {
+/// The parameters are `mark_adjust`'s.
+pub(crate) fn diff_mark_adjust(buffer: Buf, shift: LineShift) {
     for tp in tabs() {
         let idx = tp.diff_index(buffer);
         if idx != DB_COUNT {
-            diff_mark_adjust_tp(tp, idx, line1, line2, amount, amount_after);
+            diff_mark_adjust_tp(tp, idx, shift);
         }
     }
 }
 
 /// Keep one tabpage's block list correct across an edit, without recomputing.
-fn diff_mark_adjust_tp(
-    tabpage: TabPage,
-    idx: c_int,
-    line1: LineNr,
-    line2: LineNr,
-    amount: i32,
-    amount_after: i32,
-) {
+fn diff_mark_adjust_tp(tabpage: TabPage, idx: c_int, shift: LineShift) {
     if diff_internal() != 0 {
         // The blocks will be recomputed before the next redraw, so
         // nothing below survives; `_update` also gets the folds redone.
@@ -258,10 +251,13 @@ fn diff_mark_adjust_tp(
         tabpage.set_tp_diff_update(1);
     }
     let edit = Edit {
-        first: line1,
-        last: line2,
-        amount,
-        amount_after,
+        first: shift.first,
+        last: shift.last,
+        amount: match shift.inside {
+            Inside::Moved(amount) => amount,
+            Inside::Deleted => 0,
+        },
+        amount_after: shift.after,
     };
     let (texts, side) = (tabpage.diff_texts(), slot_index(idx));
     // `:diffget`/`:diffput` is walking the list and does the rest itself.

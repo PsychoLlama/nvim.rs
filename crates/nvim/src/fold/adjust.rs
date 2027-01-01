@@ -4,11 +4,12 @@
 #![forbid(unsafe_code)]
 
 use crate::mark::setpcmark;
+use crate::mark::{Inside, LineShift};
 use crate::mbyte::mb_adjust_cursor;
 use crate::option::vars::P_SEL;
-use crate::pos::{MAXLNUM, ltoreq};
+use crate::pos::ltoreq;
 use crate::state::mode::STATE;
-use crate::types::{ColNr, LineNr};
+use crate::types::ColNr;
 use crate::winlayer::Win;
 use core::ffi::c_int;
 
@@ -105,34 +106,31 @@ pub fn fold_adjust_cursor(window: Win) {
 
 /// Update line numbers of folds for inserted/deleted lines.
 ///
-/// We are adjusting the folds in the range from line1 til line2,
-/// make sure that line2 does not get smaller than line1
-///
-pub fn fold_mark_adjust(
-    window: Win,
-    line1: LineNr,
-    mut line2: LineNr,
-    amount: i32,
-    amount_after: i32,
-) {
-    let shift = if amount == MAXLNUM.get() {
-        Shift::Deleted
-    } else {
-        Shift::By(amount)
+/// The range of folds adjusted is never empty, even when that of `shift` is.
+pub(crate) fn fold_mark_adjust(window: Win, shift: LineShift) {
+    let LineShift {
+        first,
+        mut last,
+        after,
+        ..
+    } = shift;
+    let inside = match shift.inside {
+        Inside::Deleted => Shift::Deleted,
+        Inside::Moved(amount) => Shift::By(amount),
     };
-    if shift == Shift::Deleted && line2 >= line1 && line2 - line1 >= -amount_after {
-        line2 = line1 - amount_after - 1;
+    if inside == Shift::Deleted && last >= first && last - first >= -after {
+        last = first - after - 1;
     }
-    let is_typed = STATE.get() & MODE_INSERT != 0 && amount == 1 && line2 == MAXLNUM;
+    let is_typed = STATE.get() & MODE_INSERT != 0 && shift == LineShift::insert_above(first, 1);
     let span = Span {
-        first: line1,
-        last: line2.max(line1),
+        first,
+        last: last.max(first),
     };
     window.with_folds(|folds| {
         if is_typed {
-            folds.add_line(line1);
+            folds.add_line(first);
         } else {
-            folds.change_lines(span, shift, amount_after);
+            folds.change_lines(span, inside, after);
         }
     });
 }

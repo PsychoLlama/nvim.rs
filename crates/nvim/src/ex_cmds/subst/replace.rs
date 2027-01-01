@@ -25,11 +25,11 @@ use crate::ex_cmds::SUB_NSUBS;
 use crate::ex_eval::aborting;
 use crate::extmark::{BCount, EXTMARK_NOOP, Extent};
 use crate::guard::Lock;
+use crate::mark::LineShift;
 use crate::mark::mark_adjust;
 use crate::mbyte::cluster_len;
 use crate::memline::{Lines, ml_append_cstr, ml_get_len};
 use crate::option::vars::p_magic;
-use crate::pos::MAXLNUM;
 use crate::regexp::{REGSUB_BACKSLASH, REGSUB_MAGIC};
 use crate::regexp::{regsub_multi_into, regsub_multi_len};
 use crate::types::{ColNr, LPos, LineNr};
@@ -183,7 +183,7 @@ fn split_carriage_returns(st: &mut Sub, at: usize) {
                 // `ml_append` copies the `at + 1` bytes just terminated.
                 let _ = ml_append_cstr(st.lnum - 1, line.head_cstr());
                 line.drop_head(at + 1);
-                mark_adjust(st.lnum + 1, MAXLNUM, 1, 0, EXTMARK_NOOP);
+                mark_adjust(LineShift::insert_above(st.lnum + 1, 1), EXTMARK_NOOP);
                 if SUB_FLAGS.with(|flags| flags.do_ask) {
                     appended_lines(st.lnum - 1, 1);
                 } else {
@@ -395,8 +395,7 @@ pub(super) fn commit_line(st: &mut Sub) -> bool {
     let splices = core::mem::take(&mut st.line_matches);
     let _ = write_lines(Buf::current(), st.lnum, count, &[line], splices, || {
         if gone > 0 {
-            let last = below + gone - 1;
-            mark_adjust(below, last, MAXLNUM.get(), -gone, EXTMARK_NOOP);
+            mark_adjust(LineShift::delete(below, gone), EXTMARK_NOOP);
         }
     });
     st.line2 -= gone; // the number of lines decreases

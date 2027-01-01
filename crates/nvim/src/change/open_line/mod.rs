@@ -39,6 +39,7 @@ use crate::guard::Suppress;
 use crate::indent::Indenter;
 use crate::indent::SIN_INSERT;
 use crate::indent::SIN_NOMARK;
+use crate::mark::LineShift;
 use crate::memline::{Lines, ml_append_terminated};
 use crate::memory::XString;
 use crate::narrow::len_as_int;
@@ -117,8 +118,7 @@ fn append_new_line(text: &XString, old_cursor: Pos) -> Option<bool> {
         // changed_lines() is postponed: calling it here would upset
         // marker folding.
         let below = Win::current().cursor().lnum() + 1;
-        let max = MAXLNUM;
-        mark_adjust(below, max, 1, 0, EXTMARK_NOOP);
+        mark_adjust(LineShift::insert_above(below, 1), EXTMARK_NOOP);
         return Some(true);
     }
 

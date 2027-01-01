@@ -27,6 +27,7 @@ use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
 use crate::extmark::extmark_adjust;
 use crate::mark::JUMPLISTSIZE;
+use crate::mark::LineShift;
 use crate::mark::defs::FileMark;
 use crate::mcursor::mc_replaying;
 use core::ffi::c_int;
@@ -403,9 +404,8 @@ pub fn appended_lines(lnum: LineNr, count: i32) {
 
 /// [`appended_lines`], adjusting the marks first.
 pub fn appended_lines_mark(lnum: LineNr, count: c_int) {
-    let max = MAXLNUM;
     let cb = Buf::current();
-    mark_adjust(lnum + 1, max, count, 0, EXTMARK_UNDO);
+    mark_adjust(LineShift::insert_above(lnum + 1, count), EXTMARK_UNDO);
     changed_lines(cb, lnum + 1, ColNr::ZERO, lnum + 1, count, true);
 }
 
@@ -428,12 +428,10 @@ pub fn deleted_lines(lnum: LineNr, count: i32) {
 pub fn deleted_lines_mark(lnum: LineNr, count: c_int) {
     let made_empty = count > 0 && Buf::current().ml_flags().has(MlFlags::EMPTY);
     let cb = Buf::current();
-    let last = lnum + count - 1;
-    let max = MAXLNUM;
     // Deleting the whole buffer implicitly adds one empty line back.
     let back = -count + i32::from(made_empty);
-    mark_adjust(lnum, last, max.get(), -count, EXTMARK_NOOP);
-    extmark_adjust(cb, lnum, last, max.get(), back, EXTMARK_UNDO);
+    mark_adjust(LineShift::delete(lnum, count), EXTMARK_NOOP);
+    extmark_adjust(cb, LineShift::replace(lnum, count, back), EXTMARK_UNDO);
     changed_lines(cb, lnum, ColNr::ZERO, lnum + count, -count, true);
 }
 

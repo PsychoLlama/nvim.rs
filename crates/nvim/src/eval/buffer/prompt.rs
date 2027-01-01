@@ -11,12 +11,12 @@ use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{NumBuf, list_items, list_len, tv_copy};
 use crate::extmark::{EXTMARK_NO_UNDO, EXTMARK_UNDO};
 use crate::insert::{buf_prompt_text_owned, set_buf_prompt_text};
+use crate::mark::LineShift;
 use crate::mark::{MARK_ADJUST_NORMAL, mark_adjust_buf};
 use crate::memline::ml_delete_buf;
 use crate::memline::{Lines, ml_replace_buf_text};
 use crate::memory::ThinCString;
 use crate::narrow::len_as_int;
-use crate::pos::MAXLNUM;
 use crate::types::{Callback, ColNr, LineNr, TypVal};
 use crate::types::{VAR_LIST, VAR_STRING};
 use crate::winlayer::tab_windows;
@@ -128,18 +128,8 @@ pub(crate) fn prompt_trim_scrollback(buffer: Buf) {
     for _ in 0..to_delete {
         let _ = ml_delete_buf(buffer, LineNr::ONE, false);
     }
-    let (line2, end) = (LineNr::new(to_delete), MAXLNUM.get());
-    let mode = (MARK_ADJUST_NORMAL, EXTMARK_UNDO);
-    mark_adjust_buf(
-        buffer,
-        LineNr::ONE,
-        line2,
-        end,
-        -to_delete,
-        true,
-        mode.0,
-        mode.1,
-    );
+    let shift = LineShift::delete(LineNr::ONE, to_delete);
+    mark_adjust_buf(buffer, shift, true, MARK_ADJUST_NORMAL, EXTMARK_UNDO);
     deleted_lines_buf(buffer, LineNr::ONE, to_delete);
 
     for win in tab_windows().filter(|win| win.w_buffer() == buffer) {

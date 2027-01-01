@@ -18,6 +18,7 @@
 
 use crate::change::{COM_FIRST, COM_MIDDLE, COM_START, Splice, write_lines};
 use crate::extmark::{EXTMARK_NOOP, Extent};
+use crate::mark::LineShift;
 use crate::mark::mark_adjust;
 use crate::mbyte::Codepoint;
 use crate::narrow::len_as_int;
@@ -29,7 +30,6 @@ use crate::ex_docmd::cmdmod_has;
 use crate::mbyte::char_at;
 use crate::option::cpo_has;
 use crate::option::defs::{CpoFlag, FoFlag};
-use crate::pos::MAXLNUM;
 use crate::types::Failed;
 
 /// Where the text of `line` starts once its comment leader is skipped, and
@@ -307,7 +307,7 @@ fn apply_join(count: size_t, setmark: bool, mut plan: JoinPlan) -> Result<(), Fa
             let t = len_as_int(t);
             mark_col_adjust(lnum + t, ColNr::ZERO, -t, at.get(), spaces_removed);
         }
-        mark_adjust(lnum + 1, lnum + gone, MAXLNUM.get(), -gone, EXTMARK_NOOP);
+        mark_adjust(LineShift::delete(lnum + 1, gone), EXTMARK_NOOP);
     })
     .map_err(|_| Failed)?;
 

@@ -19,6 +19,7 @@ use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::state::GLOBAL_BUSY;
 use crate::extmark::{BCount, EXTMARK_NOOP, EXTMARK_UNDO, extmark_move_region};
 use crate::guard::Suppress;
+use crate::mark::LineShift;
 use crate::mark::mark_adjust_nofold;
 use crate::memline::ML_DEL_MESSAGE;
 use crate::memline::{ml_append_cstr, ml_delete_flags};
@@ -98,7 +99,10 @@ pub fn do_move(line1: LineNr, line2: LineNr, dest: LineNr) -> Result<(), Failed>
 
     // The last line in the file now that the copies are in.
     let last_line = Buf::current().line_count();
-    mark_adjust_nofold(line1, line2, last_line - line2, 0, EXTMARK_NOOP);
+    mark_adjust_nofold(
+        LineShift::move_by(line1, line2, last_line - line2),
+        EXTMARK_NOOP,
+    );
     folds_frozen(|| {
         changed_lines(
             Buf::current(),
@@ -111,22 +115,29 @@ pub fn do_move(line1: LineNr, line2: LineNr, dest: LineNr) -> Result<(), Failed>
     });
 
     let (line_off, byte_off) = if dest >= line2 {
-        mark_adjust_nofold(line2 + 1, dest, -num_lines, 0, EXTMARK_NOOP);
+        mark_adjust_nofold(
+            LineShift::move_by(line2 + 1, dest, -num_lines),
+            EXTMARK_NOOP,
+        );
         move_folds_in_windows(line1, line2, dest);
         set_op_range(dest - num_lines + 1, dest);
         (-num_lines, -extent_byte)
     } else {
-        mark_adjust_nofold(dest + 1, line1 - 1, num_lines, 0, EXTMARK_NOOP);
+        mark_adjust_nofold(
+            LineShift::move_by(dest + 1, line1 - 1, num_lines),
+            EXTMARK_NOOP,
+        );
         move_folds_in_windows(dest + 1, line1 - 1, line2);
         set_op_range(dest + 1, dest + num_lines);
         (0, 0)
     };
 
     mark_adjust_nofold(
-        last_line - num_lines + 1,
-        last_line,
-        -(last_line - dest - extra),
-        0,
+        LineShift::move_by(
+            last_line - num_lines + 1,
+            last_line,
+            -(last_line - dest - extra),
+        ),
         EXTMARK_NOOP,
     );
     folds_frozen(|| {

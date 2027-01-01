@@ -20,6 +20,7 @@
 
 use crate::change::{Splice, replace_in_line, write_lines};
 use crate::extmark::{EXTMARK_NOOP, Extent};
+use crate::mark::LineShift;
 use crate::mark::mark_adjust;
 use crate::mbyte::Codepoint;
 use crate::memline::MlFlags;
@@ -33,7 +34,6 @@ use crate::insert::BeginlineOpts;
 use crate::normal::visual_select;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
-use crate::pos::MAXLNUM;
 use crate::register::RegName;
 use crate::register::is_append_register;
 use crate::types::Failed;
@@ -462,10 +462,9 @@ fn delete_chars_across_lines(op: &OpArg) -> Result<(), UndoFailed> {
         // Marks go with the lines between, but those on the last line move
         // onto the first with what is left of it.
         let between = rows - 1;
-        let max = MAXLNUM.get();
-        mark_adjust(lnum + 1, last - 1, max, -between, EXTMARK_NOOP);
+        mark_adjust(LineShift::delete(lnum + 1, between), EXTMARK_NOOP);
         mark_col_adjust(lnum + 1, ColNr::ZERO, -1, col.get(), 0);
-        mark_adjust(lnum + 1, lnum + 1, max, -1, EXTMARK_NOOP);
+        mark_adjust(LineShift::delete(lnum + 1, 1), EXTMARK_NOOP);
     });
     if written.is_err() {
         return Ok(()); // it was reported

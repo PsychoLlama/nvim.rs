@@ -39,7 +39,8 @@ mod open_close;
 mod session;
 mod text;
 
-pub use adjust::{fold_adjust_cursor, fold_adjust_visual, fold_mark_adjust, fold_move_to};
+pub(crate) use adjust::fold_mark_adjust;
+pub use adjust::{fold_adjust_cursor, fold_adjust_visual, fold_move_to};
 pub use builtins::{f_foldclosed, f_foldclosedend, f_foldlevel, f_foldtext, f_foldtextresult};
 pub use open_close::{
     close_fold, close_fold_recurse, delete_fold, fold_check_close, fold_create,

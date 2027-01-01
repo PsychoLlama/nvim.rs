@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::mark::LineShift;
 use crate::mbyte::Codepoint;
 use crate::memory::XString;
 use crate::path::{fix_fname, path_try_shorten_fname};
@@ -312,34 +313,19 @@ impl Buf {
     /// Every edit asks, once for the quickfix stack and once per window, so
     /// the flag test is the inlined part and the walk is not.
     #[inline]
-    pub(crate) fn adjust_quickfix_entries(
-        self,
-        window: Option<Win>,
-        line1: LineNr,
-        line2: LineNr,
-        amount: i32,
-        amount_after: i32,
-    ) -> bool {
+    pub(crate) fn adjust_quickfix_entries(self, window: Option<Win>, shift: LineShift) -> bool {
         let wanted = if window.is_none() {
             BUF_HAS_QF_ENTRY
         } else {
             BUF_HAS_LL_ENTRY
         };
-        self.b_has_qf_entry() & wanted != 0
-            && adjust_entries(self, window, line1, line2, amount, amount_after)
+        self.b_has_qf_entry() & wanted != 0 && adjust_entries(self, window, shift)
     }
 }
 
 /// [`Buf::adjust_quickfix_entries`]'s walk, for a buffer that has entries.
 #[inline(never)]
-fn adjust_entries(
-    buffer: Buf,
-    window: Option<Win>,
-    line1: LineNr,
-    line2: LineNr,
-    amount: i32,
-    amount_after: i32,
-) -> bool {
+fn adjust_entries(buffer: Buf, window: Option<Win>, shift: LineShift) -> bool {
     let qi = match window {
         None => Qi::global(),
         Some(wp) => match wp.w_llist() {
@@ -367,14 +353,9 @@ fn adjust_entries(
             if entry.cleared {
                 continue;
             }
-            if entry.lnum >= line1 && entry.lnum <= line2 {
-                if amount == MAXLNUM.get() {
-                    entry.cleared = true;
-                } else {
-                    entry.lnum += amount;
-                }
-            } else if amount_after != 0 && entry.lnum > line2 {
-                entry.lnum += amount_after;
+            match shift.apply(entry.lnum) {
+                Some(lnum) => entry.lnum = lnum,
+                None => entry.cleared = true,
             }
         }
     }

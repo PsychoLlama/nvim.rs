@@ -45,7 +45,6 @@ use crate::message::{E_CURDIR, E_INTERR, E_SANDBOX};
 use crate::message::{emsg, msg_clr_eos, msg_end, msg_start, msg_str, msgmore};
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::options::OPT_FOLDCOLUMN;
-use crate::pos::MAXLNUM;
 use crate::regexp::{RE_MAGIC, skip_regexp_at};
 use crate::runtime::SID_NONE;
 use crate::tag::state::G_DO_TAGPREVIEW;

@@ -18,12 +18,12 @@
 use crate::ascii::{CAR, NL};
 use crate::change::{Splice, write_line, write_lines};
 use crate::extmark::{EXTMARK_NOOP, EXTMARK_UNDO, Extent};
+use crate::mark::LineShift;
 use crate::mark::mark_adjust;
 use crate::mbyte::Codepoint;
 use crate::memline::MlFlags;
 use crate::narrow::len_as_int;
 use crate::normal::defs::MotionType;
-use crate::pos::MAXLNUM;
 use crate::types::{Failed, Key};
 use crate::winlayer::{Buf, Win};
 
@@ -252,7 +252,7 @@ fn replace_block_line(op: &mut OpArg, bd: &mut BlockDef, c: Codepoint, had_ctrl_
         },
     };
     let written = write_lines(buf, baselnum, 1, &[line, after], vec![splice], || {
-        mark_adjust(baselnum + 1, MAXLNUM, 1, 0, EXTMARK_NOOP);
+        mark_adjust(LineShift::insert_above(baselnum + 1, 1), EXTMARK_NOOP);
     });
     if written.is_err() {
         return;

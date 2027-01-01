@@ -11,6 +11,7 @@ use super::*;
 use crate::api::private::validate::err_out_of_range;
 use crate::change::{Splice, write_lines};
 use crate::extmark::{EXTMARK_NOOP, Extent};
+use crate::mark::LineShift;
 use crate::mark::MARK_ADJUST_API;
 use crate::memline::Lines;
 use crate::r#move::WinValid;
@@ -177,11 +178,6 @@ impl Replacement {
             } else {
                 ColNr::ZERO
             };
-        let adjust: i32 = if end_row >= start_row {
-            MAXLNUM.get()
-        } else {
-            0
-        };
         let splice = Splice {
             lnum: start_row,
             col: self.start_col,
@@ -199,10 +195,7 @@ impl Replacement {
         write_lines(b, start_row, old_len, &self.lines, vec![splice], || {
             mark_adjust_buf(
                 b,
-                start_row,
-                end_row - 1,
-                adjust,
-                extra,
+                LineShift::replace(start_row, end_row - start_row, extra),
                 true,
                 MARK_ADJUST_API,
                 EXTMARK_NOOP,

@@ -2284,7 +2284,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/lua/xdiff.rs::Hunk": "value",
     "crates/nvim/src/diff/mod.rs::DiffAlgorithm": "value",
     "crates/nvim/src/mapping/table.rs::MapAt": "value",
-    "crates/nvim/src/mark/adjust.rs::LineShift": "value",
+    "crates/nvim/src/mark/shift.rs::LineShift": "value",
     "crates/nvim/src/mark/adjust.rs::ColShift": "value",
     "crates/cells/src/overrides.rs::Override": "value",
     "crates/unicode/src/text.rs::Prefix": "value",

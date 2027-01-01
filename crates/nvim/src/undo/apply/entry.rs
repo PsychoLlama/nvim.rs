@@ -10,6 +10,7 @@
 
 use super::super::*;
 use crate::insert::BeginlineOpts;
+use crate::mark::LineShift;
 use crate::mark::NMARKS;
 use crate::mark::defs::SavedMark;
 use crate::memline::{MlFlags, ml_append_flags, ml_replace_buf_owned};
@@ -270,7 +271,7 @@ fn apply_entry(
 
     if oldsize != newsize {
         let delta = newsize - oldsize;
-        mark_adjust(top + 1, top + oldsize, MAXLNUM.get(), delta, EXTMARK_NOOP);
+        mark_adjust(LineShift::replace(top + 1, oldsize, delta), EXTMARK_NOOP);
         if buffer.b_op_start().lnum > top + oldsize {
             buffer.edit().b_op_start.lnum += delta;
         }

@@ -75,7 +75,6 @@ use crate::os::input::os_breakcheck;
 use crate::os::libc::{int64_t, ptrdiff_t, size_t};
 use crate::plines::CharsizeArg;
 use crate::plines::{getvcol, win_charsize};
-use crate::pos::MAXLNUM;
 use crate::regexp::RE_SEARCH;
 use crate::register::defs::G_REG_NO_EXPR;
 use crate::register::defs::{

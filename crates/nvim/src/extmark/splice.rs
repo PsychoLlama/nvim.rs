@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 use crate::extmark::buf_signcols_count_range;
+use crate::mark::{Inside, LineShift};
 use crate::undo::u_force_change;
 use core::ffi::c_int;
 
@@ -29,45 +30,40 @@ use super::{
 use crate::decoration::SignCountHalf;
 use crate::extmark::mark::MarkPos;
 use crate::extmark::{BCount, ExtmarkMove, ExtmarkOp, ExtmarkSplice, ExtmarkUndoObject};
-use crate::pos::MAXLNUM;
 use crate::types::{ColNr, LineNr};
 
 /// [`extmark_adjust`](super::extmark_adjust) for the callers that already
 /// hold a [`Buf`].
-pub(crate) fn extmark_adjust(
-    buffer: Buf,
-    line1: LineNr,
-    line2: LineNr,
-    amount: i32,
-    amount_after: i32,
-    undo: ExtmarkOp,
-) {
+pub(crate) fn extmark_adjust(buffer: Buf, shift: LineShift, undo: ExtmarkOp) {
     if splice_pending() {
         return;
     }
-    let start_byte = line_offset(buffer, line1) as BCount;
+    let first = shift.first;
+    let start_byte = line_offset(buffer, first) as BCount;
     let mut old_byte = 0;
     let mut new_byte = 0;
     let old_row;
     let new_row;
-    if amount == MAXLNUM.get() {
-        old_row = line2 - line1 + 1;
-        // TODO(bfredl): ej kasta?
-        old_byte = buffer.deleted_bytes2().cast_signed();
-        new_row = amount_after + old_row;
-    } else {
-        // A region is either deleted (amount == MAXLNUM) or added
-        // (line2 == MAXLNUM). The only other case is `:move`, which
-        // `extmark_move_region` handles.
-        debug_assert!(line2 == MAXLNUM, "line2 == MAXLNUM");
-        old_row = 0;
-        new_row = amount;
+    match shift.inside {
+        Inside::Deleted => {
+            old_row = shift.last - first + 1;
+            // TODO(bfredl): ej kasta?
+            old_byte = buffer.deleted_bytes2().cast_signed();
+            new_row = shift.after + old_row;
+        }
+        Inside::Moved(amount) => {
+            // A region is either deleted or added. The only other case is
+            // `:move`, which `extmark_move_region` handles.
+            debug_assert!(shift.last == LineNr::MAX, "lines are inserted");
+            old_row = 0;
+            new_row = amount;
+        }
     }
     if new_row > 0 {
-        new_byte = line_offset(buffer, line1 + new_row) as BCount - start_byte;
+        new_byte = line_offset(buffer, first + new_row) as BCount - start_byte;
     }
     let start = Extent {
-        row: (line1 - 1).get(),
+        row: (first - 1).get(),
         col: ColNr::ZERO,
         byte: start_byte,
     };

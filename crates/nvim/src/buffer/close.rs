@@ -20,6 +20,7 @@
 use crate::autocmd::defs::AutoEvent;
 use crate::eval::typval::DO_NOT_FREE_CNT;
 use crate::extmark::{EXTMARK_NO_UNDO, extmark_free_all};
+use crate::mark::LineShift;
 use crate::mark::MARK_ADJUST_NORMAL;
 use crate::mcursor::{mc_buf_clear, mc_buf_free};
 use crate::memline::{MlFlags, ml_close};
@@ -44,7 +45,6 @@ use crate::mark::{NMARKS, mark_adjust_buf, set_last_cursor};
 use crate::message::E_AUABORT;
 use crate::normal::visual_active;
 use crate::optionstr::OptString;
-use crate::pos::MAXLNUM;
 use crate::semsg;
 use crate::startup::EXITING;
 use crate::state::MAP_ALL_MODES;
@@ -120,13 +120,9 @@ fn clear_mappings(buffer: Buf, abbrev: bool) {
 /// Move every mark in `buffer` up by `count` lines from line 1 -- what an
 /// emptied buffer needs so a reload starts from a clean slate.
 fn forget_lines(buffer: Buf, count: i32) {
-    let last = MAXLNUM;
     mark_adjust_buf(
         buffer,
-        LineNr::ONE,
-        LineNr::new(count),
-        last.get(),
-        -count,
+        LineShift::delete(LineNr::ONE, count),
         false,
         MARK_ADJUST_NORMAL,
         EXTMARK_NO_UNDO,

@@ -18,6 +18,7 @@ use super::{buf_autocmd, check_secure};
 use crate::autocmd::defs::AutoEvent;
 use crate::ex_docmd::cmdmod_filters_out;
 use crate::extmark::EXTMARK_NOOP;
+use crate::mark::LineShift;
 use crate::memline::Lines;
 use crate::types::{ColNr, Pos};
 use crate::winlayer::{Buf, Win};
@@ -505,24 +506,15 @@ impl Filter {
                 // bytes at the end of each line?
                 if read_linecount >= LineNr::new(linecount) {
                     // move all marks from old lines to new lines
-                    mark_adjust(line1, line2, linecount, 0, EXTMARK_NOOP);
+                    mark_adjust(LineShift::move_by(line1, line2, linecount), EXTMARK_NOOP);
                 } else {
                     // move marks from old lines to new lines, delete
                     // marks that are in deleted lines
-                    mark_adjust(
-                        line1,
-                        line1 + read_linecount.get() - 1,
-                        linecount,
-                        0,
-                        EXTMARK_NOOP,
-                    );
-                    mark_adjust(
-                        line1 + read_linecount.get(),
-                        line2,
-                        MAXLNUM.get(),
-                        0,
-                        EXTMARK_NOOP,
-                    );
+                    let gone = line1 + read_linecount.get();
+                    let kept = LineShift::move_by(line1, gone - 1, linecount);
+                    mark_adjust(kept, EXTMARK_NOOP);
+                    let gone = LineShift::replace(gone, line2 - gone + 1, 0);
+                    mark_adjust(gone, EXTMARK_NOOP);
                 }
             }
 

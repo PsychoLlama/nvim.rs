@@ -18,6 +18,7 @@ use crate::change::{appended_lines_buf, deleted_lines_buf};
 use crate::extmark::EXTMARK_UNDO;
 use crate::grid::schar::MAX_SCHAR_SIZE;
 use crate::grid::schar_put_scratch;
+use crate::mark::LineShift;
 use crate::mark::{MARK_ADJUST_TERM, mark_adjust_buf};
 use crate::memline::{ml_append_buf_terminated, ml_delete_buf};
 use crate::narrow::{as_index, count_as_int, len_as_int};
@@ -28,7 +29,6 @@ use core::ffi::c_int;
 
 use super::Term;
 use super::refresh::invalidate_terminal;
-use crate::pos::MAXLNUM;
 
 /// A cell holding nothing. vterm reports an empty cell as a zero `glyph`;
 /// the width still has to be 1 or the row scan below would not advance.
@@ -227,19 +227,12 @@ pub(crate) fn adjust_scrollback(term: Term, buffer: Buf) {
             term.read().sb.borrow_mut().drop_oldest();
         }
         let diff = len_as_int(diff);
-        mark_adjust_term(buffer, LineNr::new(diff), -diff);
+        let shift = LineShift::delete(LineNr::ONE, diff);
+        mark_adjust_buf(buffer, shift, true, MARK_ADJUST_TERM, EXTMARK_UNDO);
         // Report what the deletion took away.
         deleted_lines_buf(buffer, LineNr::ONE, diff);
     }
     term.read().sb.borrow_mut().set_capacity(limit);
-}
-
-/// `mark_adjust_buf` as this module always calls it: a deletion at the top
-/// of a terminal buffer, running to the end of it.
-fn mark_adjust_term(buffer: Buf, line2: LineNr, amount: i32) {
-    let (end, after) = (MAXLNUM.get(), true);
-    let (mode, op) = (MARK_ADJUST_TERM, EXTMARK_UNDO);
-    mark_adjust_buf(buffer, LineNr::ONE, line2, end, amount, after, mode, op);
 }
 
 /// Mirror everything the scrollback gained or lost into the buffer's lines.
@@ -261,7 +254,8 @@ pub(crate) fn refresh_scrollback(term: Term, buffer: Buf) {
         term.read().sb.borrow().deleted() - term.read().old_sb_deleted.get(),
     ))
     .min(buffer.line_count());
-    mark_adjust_term(buffer, deleted, -deleted.get());
+    let shift = LineShift::delete(LineNr::ONE, deleted.get());
+    mark_adjust_buf(buffer, shift, true, MARK_ADJUST_TERM, EXTMARK_UNDO);
     term.read()
         .old_sb_deleted
         .set(term.read().sb.borrow().deleted());

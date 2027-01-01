@@ -14,6 +14,7 @@ use crate::api::private::helpers::api_object_to_lines;
 use crate::api::private::helpers::api_try;
 use crate::change::{Splice, write_lines};
 use crate::extmark::{EXTMARK_NOOP, Extent};
+use crate::mark::LineShift;
 use crate::mark::MARK_ADJUST_API;
 use crate::memory::memchr_in;
 use crate::narrow::{len_as_int, len_as_integer};
@@ -182,17 +183,12 @@ pub fn nvim_buf_set_lines(
             new: rows(len_as_int(new_len), inserted_bytes),
         };
         write_lines(buffer, start, old_len, &lines, vec![splice], || {
-            let adjust: i32 = if end > start { MAXLNUM.get() } else { 0 };
-            mark_adjust_buf(
-                buffer,
-                start,
-                end - 1,
-                adjust,
-                extra,
-                true,
-                MARK_ADJUST_API,
-                EXTMARK_NOOP,
-            );
+            let shift = if end > start {
+                LineShift::replace(start, end - start, extra)
+            } else {
+                LineShift::below(start, extra)
+            };
+            mark_adjust_buf(buffer, shift, true, MARK_ADJUST_API, EXTMARK_NOOP);
             if visual_active()
                 && Some(buffer) == Buf::current_or_none()
                 && visual_anchor().lnum >= start

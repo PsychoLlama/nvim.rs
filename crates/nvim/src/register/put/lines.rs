@@ -19,6 +19,7 @@ use crate::cursor::getvpos;
 use crate::extmark::{EXTMARK_NOOP, EXTMARK_UNDO};
 use crate::indent::SIN_NOMARK;
 use crate::input::state::GOT_INT;
+use crate::mark::LineShift;
 use crate::mbyte::head_off;
 use crate::memory::XString;
 use crate::narrow::len_as_int;
@@ -218,7 +219,7 @@ impl Put {
             EXTMARK_NOOP
         };
         let from = Buf::current().b_op_start().lnum + i32::from(self.kind == MotionType::CharWise);
-        mark_adjust(from, MAXLNUM, self.nr_lines, 0, kind);
+        mark_adjust(LineShift::insert_above(from, self.nr_lines), kind);
 
         // The range is the lines the put just rewrote.
         if self.kind == MotionType::CharWise {

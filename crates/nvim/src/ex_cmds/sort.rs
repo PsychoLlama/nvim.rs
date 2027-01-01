@@ -18,7 +18,7 @@
 
 use super::LineCopy;
 use super::say;
-use super::{E_INTERR, MAXLNUM, RE_MAGIC};
+use super::{E_INTERR, RE_MAGIC};
 use crate::ascii::{ascii_isalpha, ascii_iswhite};
 use crate::change::{Splice, changed_lines, splice_lines};
 use crate::charset::Str2NrBases;
@@ -29,6 +29,7 @@ use crate::extmark::extmark_splice;
 use crate::extmark::{BCount, Extent};
 use crate::input::state::GOT_INT;
 use crate::insert::{BeginlineOpts, beginline};
+use crate::mark::LineShift;
 use crate::mark::mark_adjust;
 use crate::memline::{Lines, ml_append_cstr, ml_delete};
 use crate::memory::ThinCString;
@@ -652,15 +653,12 @@ fn finish_sort(line1: LineNr, line2: LineNr, count: size_t, placed: &Placed) {
     let deleted = len_as_int(count) - (lnum - line2);
     if deleted > 0 {
         mark_adjust(
-            line2 - deleted,
-            line2,
-            MAXLNUM.get(),
-            -deleted,
+            LineShift::delete(line2 - deleted + 1, deleted),
             EXTMARK_NOOP,
         );
         say::more(-deleted);
     } else if deleted < 0 {
-        mark_adjust(line2, MAXLNUM, -deleted, 0, EXTMARK_NOOP);
+        mark_adjust(LineShift::insert_above(line2 + 1, -deleted), EXTMARK_NOOP);
     }
 
     if placed.moved || deleted != 0 {
@@ -733,13 +731,7 @@ fn delete_all_but(kept: &[LineNr], line1: LineNr, line2: LineNr) {
     }
     for splice in &splices {
         let (first, count) = (splice.lnum, splice.old.row);
-        mark_adjust(
-            first,
-            first + count - 1,
-            MAXLNUM.get(),
-            -count,
-            EXTMARK_NOOP,
-        );
+        mark_adjust(LineShift::delete(first, count), EXTMARK_NOOP);
     }
     splice_lines(buffer, splices);
     say::more(-deleted);
