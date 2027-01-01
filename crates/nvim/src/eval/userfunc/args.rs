@@ -238,10 +238,8 @@ pub(crate) fn get_func_arity(name: &[u8]) -> Option<(c_int, c_int, bool)> {
         let min_argcount = c_int::from(fdef.arity.min());
         return Some((min_argcount, argcount - min_argcount, false));
     }
-    let (fname, error) = fname_trans_sid(name);
-    if error != FCERR_NONE {
-        return None;
-    }
+    let (fname, usable) = fname_trans_sid(name);
+    usable.ok()?;
     let body = find_func(&fname)?.body();
     let declared = c_int::try_from(body.args.len()).unwrap_or(c_int::MAX);
     let defaults = c_int::try_from(body.def_args.len()).unwrap_or(c_int::MAX);
@@ -249,17 +247,16 @@ pub(crate) fn get_func_arity(name: &[u8]) -> Option<(c_int, c_int, bool)> {
     Some((min_argcount, declared - min_argcount, body.varargs))
 }
 
-/// Whether `argcount` arguments can be given to `func`: `FCERR_UNKNOWN` when
-/// they can, one of `FCERR_TOOFEW`/`FCERR_TOOMANY` when they cannot.
-pub(crate) fn check_user_func_argcount(func: &UserFunc, argcount: c_int) -> c_int {
+/// Whether `argcount` arguments can be given to `func`.
+pub(crate) fn check_user_func_argcount(func: &UserFunc, argcount: c_int) -> Result<(), CallError> {
     let body = func.body();
     let regular_args = c_int::try_from(body.args.len()).unwrap_or(c_int::MAX);
     let defaults = c_int::try_from(body.def_args.len()).unwrap_or(c_int::MAX);
     if argcount < regular_args - defaults {
-        FCERR_TOOFEW
+        Err(CallError::TooFewArgs)
     } else if !body.varargs && argcount > regular_args {
-        FCERR_TOOMANY
+        Err(CallError::TooManyArgs)
     } else {
-        FCERR_UNKNOWN
+        Ok(())
     }
 }

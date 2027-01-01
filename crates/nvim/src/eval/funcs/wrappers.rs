@@ -17,10 +17,7 @@ use crate::eval::funcs::builtin::{EvalFuncDef, WrongArity};
 use crate::eval::typval::{
     CallFrame, NumBuf, Unconvertible, tv_check_str_or_nr, tv_get_bool_chk, tv_get_number_chk,
 };
-use crate::eval::userfunc::{
-    FCERR_NONE, FCERR_NOTMETHOD, FCERR_TOOFEW, FCERR_TOOMANY, FCERR_UNKNOWN, MAX_FUNC_ARGS,
-    get_user_func_name,
-};
+use crate::eval::userfunc::{CallError, MAX_FUNC_ARGS, get_user_func_name};
 use crate::eval::vars::{cat_prefix_varname, get_user_var_name};
 use crate::eval::window::find_win_by_nr_or_id;
 use crate::ex_cmds::check_secure;
@@ -102,20 +99,20 @@ pub(crate) fn check_builtin_argcount(fdef: &EvalFuncDef, argcount: c_int) -> Res
 }
 
 /// Call the builtin `name` spells.
-pub(crate) fn call_internal_func_named(name: &CStr, args: &[TypVal], result: &mut TypVal) -> c_int {
+pub(crate) fn call_internal_func_named(
+    name: &CStr,
+    args: &[TypVal],
+    result: &mut TypVal,
+) -> Result<(), CallError> {
     let Some(fdef) = find_builtin(name.to_bytes()) else {
-        return FCERR_UNKNOWN;
+        return Err(CallError::Unknown);
     };
-    match fdef.arity.accepts(args.len()) {
-        Ok(()) => {}
-        Err(WrongArity::TooFew) => return FCERR_TOOFEW,
-        Err(WrongArity::TooMany) => return FCERR_TOOMANY,
-    }
+    fdef.arity.accepts(args.len())?;
     let func = fdef
         .func
         .expect("every builtin table row names its function");
     func(args, result, fdef.data);
-    FCERR_NONE
+    Ok(())
 }
 
 /// Call the builtin `name` spells as a method: `base->name(args)`.
@@ -129,21 +126,17 @@ pub(crate) fn call_internal_method_named(
     args: &[TypVal],
     result: &mut TypVal,
     base: &TypVal,
-) -> c_int {
+) -> Result<(), CallError> {
     let Some(fdef) = find_builtin(name.to_bytes()) else {
-        return FCERR_UNKNOWN;
+        return Err(CallError::Unknown);
     };
     let Some(base_index) = fdef.base_arg.index() else {
-        return FCERR_NOTMETHOD;
+        return Err(CallError::NotMethod);
     };
     // The base counts as one of the arguments.
-    match fdef.arity.accepts(args.len() + 1) {
-        Ok(()) => {}
-        Err(WrongArity::TooFew) => return FCERR_TOOFEW,
-        Err(WrongArity::TooMany) => return FCERR_TOOMANY,
-    }
+    fdef.arity.accepts(args.len() + 1)?;
     if args.len() < base_index {
-        return FCERR_TOOFEW;
+        return Err(CallError::TooFewArgs);
     }
 
     let mut frame = CallFrame::<{ MAX_FUNC_ARGS as usize + 1 }>::new();
@@ -156,7 +149,7 @@ pub(crate) fn call_internal_method_named(
         .func
         .expect("every builtin table row names its function");
     func(frame.args(), result, fdef.data);
-    FCERR_NONE
+    Ok(())
 }
 
 /// The function names, for completion: the user's own, then the builtins,

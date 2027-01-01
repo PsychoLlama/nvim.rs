@@ -11,7 +11,6 @@
 use crate::eval::HeldFunc;
 use crate::memory::XString;
 use crate::winlayer::Win;
-use core::ffi::c_int;
 use std::rc::Rc;
 
 use super::*;
@@ -246,11 +245,11 @@ fn name_copy(name: &[u8], measured: bool) -> Vec<u8> {
 
 /// The name `name` is stored under, terminated, when that is not `name`
 /// itself; and [`fname_trans_sid`]'s error.
-fn stored_name(name: &[u8]) -> (Option<Vec<u8>>, c_int) {
-    let (stored, error) = fname_trans_sid(name);
+fn stored_name(name: &[u8]) -> (Option<Vec<u8>>, Result<(), CallError>) {
+    let (stored, usable) = fname_trans_sid(name);
     match stored {
-        Cow::Owned(stored) => (Some(terminated(&stored)), error),
-        Cow::Borrowed(_) => (None, error),
+        Cow::Owned(stored) => (Some(terminated(&stored)), usable),
+        Cow::Borrowed(_) => (None, usable),
     }
 }
 
@@ -260,9 +259,12 @@ fn unterminated(text: &[u8]) -> &[u8] {
 }
 
 /// More arguments than a call frame holds: the call is answered
-/// `FCERR_TOOMANY` without being made.
+/// [`CallError::TooManyArgs`] without being made.
 #[derive(Debug)]
-struct TooManyArgs;
+struct FrameFull;
+
+/// What a call that was tried came to.
+type Called = Result<(), CallError>;
 
 /// Call the `v:lua` function `name`, with the method base (if any) spliced
 /// in front of the arguments.
@@ -273,13 +275,13 @@ fn call_lua<'a>(
     base: Option<&'a TypVal>,
     name: &[u8],
     result: &mut TypVal,
-) -> Result<c_int, TooManyArgs> {
+) -> Result<Called, FrameFull> {
     if let Some(base) = base {
-        splice_base(argv, &args_in[..nargs], base).map_err(|()| TooManyArgs)?;
+        splice_base(argv, &args_in[..nargs], base).map_err(|()| FrameFull)?;
     }
     let args = spliced_args(argv, args_in, nargs);
     typval_call_lua(name, args, result);
-    Ok(FCERR_NONE)
+    Ok(Ok(()))
 }
 
 /// The user function `rfname`, firing FuncUndefined or autoloading a
@@ -312,7 +314,7 @@ fn find_or_load_func(rfname: &[u8], rfname_c: &CStr) -> Option<Rc<UserFunc>> {
 
 /// Call the user function `func`: fill in postponed arguments
 /// (`argv_func`), splice the method base in front, and make the call.
-/// Answers the call's `FCERR_*` code.
+/// Answers how the call went.
 fn call_user<'a, 'w: 'a>(
     func: &Rc<UserFunc>,
     argv: &mut Option<Argv<'a>>,
@@ -321,9 +323,9 @@ fn call_user<'a, 'w: 'a>(
     with: &mut CallWith<'w>,
     selfdict: Option<&DictRef>,
     result: &mut TypVal,
-) -> Result<c_int, TooManyArgs> {
+) -> Result<Called, FrameFull> {
     if func.has_flag(FuncFlags::DELETED) {
-        return Ok(FCERR_DELETED);
+        return Ok(Err(CallError::Deleted));
     }
     if let Some(argv_func) = with.argv_func {
         // Postponed filling in the arguments; do it now.
@@ -337,7 +339,7 @@ fn call_user<'a, 'w: 'a>(
         }
     }
     if let Some(base) = with.basetv {
-        splice_base(argv, &args_in[..nargs], base).map_err(|()| TooManyArgs)?;
+        splice_base(argv, &args_in[..nargs], base).map_err(|()| FrameFull)?;
     }
     let args = spliced_args(argv, args_in, nargs);
     Ok(call_user_func_check(func, args, result, with, selfdict))
@@ -356,7 +358,7 @@ pub(crate) fn call_func_with(
     args_in: &[TypVal],
     mut with: CallWith<'_>,
 ) -> Result<(), Failed> {
-    let mut error = FCERR_NONE;
+    let mut outcome: Called = Ok(());
     let mut func: Option<Rc<UserFunc>> = None;
     // The name, copied: if it comes from a funcref variable it could be
     // changed or deleted inside the called function. Then the name the
@@ -389,7 +391,7 @@ pub(crate) fn call_func_with(
     if func.is_none() {
         // Every reader of the copy stops at its first NUL, as the C's did.
         let copy = name.insert(name_copy(&text[..len.min(text.len())], measured));
-        (translated, error) = stored_name(unterminated(copy));
+        (translated, outcome) = stored_name(unterminated(copy));
     }
     // The name the function is stored under, with its NUL.
     let fname: &[u8] = translated.as_deref().or(name.as_deref()).unwrap_or(b"\0");
@@ -407,17 +409,17 @@ pub(crate) fn call_func_with(
         {
             selfdict = Some(dict);
         }
-        if error == FCERR_NONE && !partial.pt_argv.is_empty() {
+        if outcome.is_ok() && !partial.pt_argv.is_empty() {
             let mut frame = Argv::new();
             if splice_bound(&mut frame, partial, args_in).is_err() {
-                error = FCERR_TOOMANY;
+                outcome = Err(CallError::TooManyArgs);
             } else {
                 argv = Some(frame);
             }
         }
     }
 
-    if error == FCERR_NONE && with.evaluate {
+    if outcome.is_ok() && with.evaluate {
         // Skip "g:" before a function name.
         let skip = if func.is_none() && fname.starts_with(b"g:") {
             2
@@ -440,7 +442,7 @@ pub(crate) fn call_func_with(
                 // v:lua was called directly; show its name in the
                 // message.
                 report_vlua = true;
-                Ok(FCERR_UNKNOWN)
+                Ok(Err(CallError::Unknown))
             }
         } else if func.is_some() || !builtin_function(rfname) {
             // A user-defined function.
@@ -451,7 +453,7 @@ pub(crate) fn call_func_with(
                 Some(func) => {
                     call_user(func, &mut argv, args_in, nargs, &mut with, selfdict, result)
                 }
-                None => Ok(FCERR_UNKNOWN),
+                None => Ok(Err(CallError::Unknown)),
             }
         } else {
             let args = spliced_args(&argv, args_in, nargs);
@@ -463,8 +465,8 @@ pub(crate) fn call_func_with(
         };
 
         match called {
-            Ok(code) => {
-                error = code;
+            Ok(called) => {
+                outcome = called;
                 // The call (or the FuncUndefined autocommand sequence) may
                 // have been aborted by an error, an interrupt, or an
                 // uncaught exception, which `aborting()` reports.  For an
@@ -476,16 +478,14 @@ pub(crate) fn call_func_with(
             }
             // The base did not fit in front of the arguments: nothing was
             // called, so there is nothing to update.
-            Err(TooManyArgs) => error = FCERR_TOOMANY,
+            Err(FrameFull) => outcome = Err(CallError::TooManyArgs),
         }
     }
-    let ret = if error == FCERR_NONE {
-        Ok(())
-    } else {
-        Err(Failed)
+    let Err(error) = outcome else {
+        return Ok(());
     };
 
-    // Report an error unless evaluating the arguments or making the call
+    // Report the error unless evaluating the arguments or making the call
     // was cancelled by an aborting error, an interrupt or an exception.
     if !aborting() {
         let found = with.found_var;
@@ -495,5 +495,5 @@ pub(crate) fn call_func_with(
             None => user_func_error(error, text, found),
         }
     }
-    ret
+    Err(Failed)
 }

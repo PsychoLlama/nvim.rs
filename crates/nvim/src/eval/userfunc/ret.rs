@@ -241,14 +241,11 @@ fn ex_defer_inner(
                 }
                 Some(fdef) => check_builtin_argcount(fdef, argcount),
             };
-        } else {
-            if let Some(func) = find_func(callee) {
-                let error = check_user_func_argcount(&func, argcount);
-                if error != FCERR_UNKNOWN {
-                    user_func_error(error, callee, false);
-                    r = Err(Failed);
-                }
-            }
+        } else if let Some(func) = find_func(callee)
+            && let Err(error) = check_user_func_argcount(&func, argcount)
+        {
+            user_func_error(error, callee, false);
+            r = Err(Failed);
         }
     }
 

@@ -120,29 +120,29 @@ fn fname_is_sid(name: &[u8]) -> bool {
 }
 
 /// `name` with an `s:`/`<SID>`/`<SNR>` prefix rewritten into the `<SNR>N_`
-/// byte sequence, or `name` itself when it has none; and `FCERR_SCRIPT`
-/// when `s:` was written outside a script, which leaves the number out.
-pub(crate) fn fname_trans_sid(name: &[u8]) -> (Cow<'_, [u8]>, c_int) {
+/// byte sequence, or `name` itself when it has none; and
+/// [`CallError::NoScript`] when `s:` was written outside a script, which leaves the number out.
+pub(crate) fn fname_trans_sid(name: &[u8]) -> (Cow<'_, [u8]>, Result<(), CallError>) {
     let lead = fname_script_len(name);
     if lead == 0 {
         // "name" doesn't start with "s:" or "<SID>".
-        return (Cow::Borrowed(name), FCERR_NONE);
+        return (Cow::Borrowed(name), Ok(()));
     }
     let script_name = &name[lead..];
-    let mut error = FCERR_NONE;
+    let mut usable = Ok(());
     let mut fname = Vec::with_capacity(SNR.len() + 12 + script_name.len() + 1);
     fname.extend_from_slice(&SNR);
     if fname_is_sid(name) {
         let sid = CURRENT_SCTX.get().sc_sid;
         if sid <= 0 {
-            error = FCERR_SCRIPT;
+            usable = Err(CallError::NoScript);
         } else {
             fname.extend_from_slice(format!("{sid}_").as_bytes());
         }
     }
     // "<SNR>" keeps the digits it was written with.
     fname.extend_from_slice(script_name);
-    (Cow::Owned(fname), error)
+    (Cow::Owned(fname), usable)
 }
 
 /// Whether a function of this name is reference-counted: the numbered

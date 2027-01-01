@@ -4,7 +4,7 @@
 //! evaluates the default arguments in order, runs the body through
 //! `do_cmdline` and tears the scopes down again. `call_user_func_check` is
 //! the guard in front of it ('maxfuncdepth', the `dict` attribute, deleted
-//! functions) and `user_func_error` turns an `FCERR_*` code into the message
+//! functions) and `user_func_error` turns a [`CallError`] into the message
 //! the user sees.
 
 #![forbid(unsafe_code)]
@@ -531,14 +531,14 @@ fn clear_defaults(scopes: &FrameScopes, defaults: &[(bool, Vec<u8>)]) {
 
 /// The guard in front of [`call_user_func`]: a Lua reference is called
 /// directly, and a wrong argument count or a missing `self` dictionary is
-/// answered as an `FCERR_*` code rather than a call.
+/// answered as an error rather than a call.
 pub(crate) fn call_user_func_check(
     func: &Rc<UserFunc>,
     args: &[TypVal],
     result: &mut TypVal,
     with: &mut CallWith<'_>,
     selfdict: Option<&DictRef>,
-) -> c_int {
+) -> Result<(), CallError> {
     if func.has_flag(FuncFlags::LUAREF) {
         return typval_exec_lua_callable(func.luaref.get(), args, result);
     }
@@ -549,35 +549,32 @@ pub(crate) fn call_user_func_check(
         *doesrange = true;
     }
     let argcount = c_int::try_from(args.len()).unwrap_or(c_int::MAX);
-    let error = check_user_func_argcount(func, argcount);
-    if error != FCERR_UNKNOWN {
-        return error;
-    }
+    check_user_func_argcount(func, argcount)?;
     if func.has_flag(FuncFlags::DICT) && selfdict.is_none() {
-        return FCERR_DICT;
+        return Err(CallError::NoDict);
     }
 
     let dict = selfdict.filter(|_| func.has_flag(FuncFlags::DICT));
     call_user_func(func, args, result, with.firstline, with.lastline, dict);
-    FCERR_NONE
+    Ok(())
 }
 
 /// Report why a call could not be made.
-pub(crate) fn user_func_error(error: c_int, name: &[u8], found_var: bool) {
+pub(crate) fn user_func_error(error: CallError, name: &[u8], found_var: bool) {
     let template = match error {
-        FCERR_UNKNOWN if found_var => {
+        CallError::Unknown if found_var => {
             let name = msg_bytes(name);
             semsg!("E1085: Not a callable type: {name}");
             return;
         }
-        FCERR_UNKNOWN => E_UNKNOWN_FUNCTION_STR,
-        FCERR_NOTMETHOD => c"E276: Cannot use function as a method: %s",
-        FCERR_DELETED => c"E933: Function was deleted: %s",
-        FCERR_TOOMANY => E_TOOMANYARG,
-        FCERR_TOOFEW => E_TOOFEWARG,
-        FCERR_SCRIPT => c"E120: Using <SID> not in a script context: %s",
-        FCERR_DICT => c"E725: Calling dict function without Dictionary: %s",
-        _ => return,
+        CallError::Unknown => E_UNKNOWN_FUNCTION_STR,
+        CallError::NotMethod => c"E276: Cannot use function as a method: %s",
+        CallError::Deleted => c"E933: Function was deleted: %s",
+        CallError::TooManyArgs => E_TOOMANYARG,
+        CallError::TooFewArgs => E_TOOFEWARG,
+        CallError::NoScript => c"E120: Using <SID> not in a script context: %s",
+        CallError::NoDict => c"E725: Calling dict function without Dictionary: %s",
+        CallError::Reported => return,
     };
     emsg_funcname(template, name);
 }
@@ -594,26 +591,25 @@ pub fn call_simple_luafunc(name: &[u8], result: &mut TypVal) -> Result<(), Faile
 /// that know there is nothing else to pass. Answers [`Parsed::NotThis`]
 /// when there is no such function.
 pub fn call_simple_func(funcname: &[u8], result: &mut TypVal) -> Result<Parsed, Failed> {
-    let mut ret = Err(Failed);
     // the default is number zero
     result.write_number(0);
 
-    let (fname, mut error) = fname_trans_sid(funcname);
+    let (fname, usable) = fname_trans_sid(funcname);
 
     // Skip "g:" before a function name.
     let rfname = fname.strip_prefix(b"g:").unwrap_or(&fname);
-    match find_func(rfname) {
-        None => ret = Ok(Parsed::NotThis),
-        Some(func) if func.has_flag(FuncFlags::DELETED) => error = FCERR_DELETED,
-        Some(func) => {
-            let mut with = CallWith::new(true);
-            error = call_user_func_check(&func, &[], result, &mut with, None);
-            if error == FCERR_NONE {
-                ret = Ok(Parsed::Done);
+    let called = match find_func(rfname) {
+        None => {
+            if let Err(error) = usable {
+                user_func_error(error, funcname, false);
             }
+            return Ok(Parsed::NotThis);
         }
-    }
-
-    user_func_error(error, funcname, false);
-    ret
+        Some(func) if func.has_flag(FuncFlags::DELETED) => Err(CallError::Deleted),
+        Some(func) => call_user_func_check(&func, &[], result, &mut CallWith::new(true), None),
+    };
+    called.map(|()| Parsed::Done).map_err(|error| {
+        user_func_error(error, funcname, false);
+        Failed
+    })
 }

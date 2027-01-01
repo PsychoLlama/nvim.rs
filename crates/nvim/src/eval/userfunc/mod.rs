@@ -3,6 +3,7 @@
 
 use crate::autocmd::defs::AutoEvent;
 use crate::eval::GLV_READ_ONLY;
+use crate::eval::funcs::builtin::WrongArity;
 use crate::eval::typval::{DO_NOT_FREE_CNT, DictItem};
 use crate::ex_eval::flag::CSTP_RETURN;
 use crate::keycodes::{K_SPECIAL, KS_EXTRA};
@@ -111,16 +112,33 @@ pub const TFN_NO_AUTOLOAD: c_int = 4;
 pub const TFN_QUIET: c_int = 2;
 pub const TFN_INT: c_int = 1;
 
-/// Why a call could not be made; `user_func_error` turns one into a message.
-pub const FCERR_NOTMETHOD: c_int = 8;
-pub const FCERR_DELETED: c_int = 7;
-pub const FCERR_OTHER: c_int = 6;
-pub const FCERR_NONE: c_int = 5;
-pub const FCERR_DICT: c_int = 4;
-pub const FCERR_SCRIPT: c_int = 3;
-pub const FCERR_TOOFEW: c_int = 2;
-pub const FCERR_TOOMANY: c_int = 1;
-pub const FCERR_UNKNOWN: c_int = 0;
+/// Why a call was not made; `user_func_error` turns one into a message.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum CallError {
+    /// No such function.
+    Unknown,
+    TooManyArgs,
+    TooFewArgs,
+    /// `s:` or `<SID>` outside a script.
+    NoScript,
+    /// A dict function without its dictionary.
+    NoDict,
+    /// The function has been deleted.
+    Deleted,
+    /// The function takes no base value.
+    NotMethod,
+    /// A Lua function failed, and has said so.
+    Reported,
+}
+
+impl From<WrongArity> for CallError {
+    fn from(wrong: WrongArity) -> Self {
+        match wrong {
+            WrongArity::TooFew => Self::TooFewArgs,
+            WrongArity::TooMany => Self::TooManyArgs,
+        }
+    }
+}
 
 use crate::message::MSG_BUF_LEN;
 pub const MSG_BUF_CLEN: c_int = MSG_BUF_LEN / 6;

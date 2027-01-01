@@ -8,7 +8,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::eval::userfunc::{FCERR_NONE, FCERR_OTHER};
+use crate::eval::userfunc::CallError;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
@@ -162,16 +162,20 @@ pub fn nlua_exec_lines(lines: &[CString], name: &CStr) {
 }
 
 /// Call a Lua function stored as a Vimscript Funcref.
-pub fn typval_exec_lua_callable(lua_cb: LuaRef, argvars: &[TypVal], rettv: &mut TypVal) -> c_int {
+pub fn typval_exec_lua_callable(
+    lua_cb: LuaRef,
+    argvars: &[TypVal],
+    rettv: &mut TypVal,
+) -> Result<(), CallError> {
     with_main_stack(|stack| {
         stack.push_reference(lua_cb);
         push_typval_args(stack, argvars, false);
         if nlua_pcall(stack, len_as_int(argvars.len()), 1).is_err() {
             nlua_error(stack, c"Lua callback: %.*s");
-            return FCERR_OTHER;
+            return Err(CallError::Reported);
         }
         rettv.overwrite(pop_typval(stack).unwrap_or(TypVal::Number(0)));
-        FCERR_NONE
+        Ok(())
     })
 }
 
